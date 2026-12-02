@@ -19,6 +19,17 @@ export function locateQuote(chunk: SourceChunk, quote: string) {
   return { start: chunk.start + offset, end: chunk.start + offset + quote.length };
 }
 
+/** Extract bounded surrounding text from SQLite without modifying the verified quotation. */
+export function extractDiscoveryContext(unitText: string, start: number, end: number, radius: number = generationLimits.contextRadiusChars) {
+  const beforeStart = Math.max(0, start - radius);
+  const afterEnd = Math.min(unitText.length, end + radius);
+  return {
+    contextBefore: unitText.slice(beforeStart, start),
+    quote: unitText.slice(start, end),
+    contextAfter: unitText.slice(end, afterEnd),
+  };
+}
+
 /** Pick up to 3 bounded excerpts (beginning, middle, end) for cheap pre-flight preset classification. */
 export function sampleBookExcerpts(units: { location: string; text: string }[], maxExcerpts = 3, maxCharsPerExcerpt = 1500) {
   const nonEmpty = units.filter(unit => unit.text.trim().length > 0);

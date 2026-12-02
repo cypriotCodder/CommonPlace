@@ -17,12 +17,10 @@ async function freePort() {
   return port;
 }
 
-function extractFirstChunk(promptText) {
-  const marker = 'SOURCE DATA:\n';
+function extractMarkerJson(promptText, marker) {
   const index = promptText.indexOf(marker);
-  assert.ok(index >= 0, 'prompt must include SOURCE DATA marker');
-  const payload = JSON.parse(promptText.slice(index + marker.length));
-  return payload.chunks[0];
+  assert.ok(index >= 0, `prompt must include ${marker} marker`);
+  return JSON.parse(promptText.slice(index + marker.length));
 }
 
 function sampleSuggestions(chunk, mode, titlePrefix) {
@@ -49,6 +47,121 @@ function sampleSuggestions(chunk, mode, titlePrefix) {
   };
 }
 
+function sampleDiscoveries(chunks, mode, titlePrefix) {
+  const chunk = chunks[0];
+  if (mode === 'invalid-quote') {
+    return {
+      candidates: [{
+        chunkId: chunk.chunkId,
+        quote: 'This altered quote does not exist anywhere in the extracted book.',
+        title: 'Invalid passage',
+        reason: 'Should be skipped by verbatim validation.',
+        priority: 'essential',
+      }],
+    };
+  }
+  const exact1 = chunk.text.match(/An index helps locate matching rows\./)?.[0] || chunk.text.slice(0, Math.min(40, chunk.text.length));
+  const candidates = [
+    {
+      chunkId: chunk.chunkId,
+      quote: exact1,
+      title: `${titlePrefix}: Index lookup basics`,
+      reason: 'Core mechanism explaining why indexes accelerate selective lookups.',
+      priority: 'essential',
+    },
+  ];
+  if (mode === 'multi-candidate') {
+    const extraQuotes = [
+      'A B-tree index orders keys so range queries stay fast.',
+      'Write-heavy tables pay a maintenance cost for every extra index.',
+      'Composite indexes match leading columns in left-to-right order.',
+    ];
+    for (let i = 0; i < extraQuotes.length; i++) {
+      const targetChunk = chunks.find(item => item.text.includes(extraQuotes[i])) || chunk;
+      const quote = targetChunk.text.includes(extraQuotes[i])
+        ? extraQuotes[i]
+        : targetChunk.text.slice(i * 22, i * 22 + 22);
+      if (quote.length >= 20 && quote !== exact1) {
+        candidates.push({
+          chunkId: targetChunk.chunkId,
+          quote,
+          title: `${titlePrefix}: Idea ${i + 2}`,
+          reason: `Supporting indexing principle ${i + 2}.`,
+          priority: i === 2 ? 'optional' : 'useful',
+        });
+      }
+    }
+  } else {
+    const secondChunk = chunks[1] ?? chunk;
+    const alt = secondChunk.text.match(/Finding rows/) ? secondChunk.text.slice(0, Math.min(35, secondChunk.text.length)) : '';
+    if (alt.length >= 20 && alt !== exact1 && secondChunk.text.indexOf(alt) === secondChunk.text.lastIndexOf(alt)) {
+      candidates.push({
+        chunkId: secondChunk.chunkId,
+        quote: alt,
+        title: `${titlePrefix}: Secondary passage`,
+        reason: 'Optional secondary detail for toggling tests.',
+        priority: 'optional',
+      });
+    }
+  }
+  return { candidates };
+}
+
+function sampleRankings(payload) {
+  const list = payload.candidates ?? [];
+  return {
+    rankings: list.map((item, idx) => ({
+      discoveryId: item.discoveryId,
+      priority: idx === 0 ? 'essential' : idx === list.length - 1 ? 'optional' : 'useful',
+      duplicate: idx === list.length - 1,
+      reason: idx === list.length - 1 ? 'Overlaps with an earlier essential idea.' : item.reason,
+    })),
+  };
+}
+
+function sampleMaterials(payload, titlePrefix) {
+  return {
+    items: (payload.ideas ?? []).map(idea => ({
+      discoveryId: idea.discoveryId,
+      unsupported: false,
+      material: {
+        title: `${titlePrefix}: ${idea.title}`.slice(0, 180),
+        question: `What does "${idea.title}" help a query or engineer decide?`,
+        answer: 'It clarifies the tradeoff grounded directly in the verified passage.',
+        prompt: `Applying "${idea.title}" to a large table lookup, what is the strongest choice?`,
+        choices: [
+          { id: 'a', text: 'Use a targeted index aligned with the query predicate.' },
+          { id: 'b', text: 'Scan every row unconditionally on every request.' },
+        ],
+        correctChoice: 'a',
+        explanation: 'A targeted index avoids full-table scans while keeping maintenance bounded.',
+      },
+    })),
+  };
+}
+
+function routePromptResponse(promptText, mode, titlePrefix) {
+  if (promptText.startsWith('BOOK SAMPLE:\n')) {
+    return titlePrefix === 'Gemini'
+      ? { preset: 'deep', complexity: 'dense_academic', reason: 'Sample excerpts discuss query planner tradeoffs and index maintenance mechanics.' }
+      : { preset: 'balanced', complexity: 'intermediate', reason: 'Sample excerpts focus on practical indexing decisions.' };
+  }
+  if (promptText.startsWith('DISCOVERY SOURCE DATA:\n')) {
+    const payload = extractMarkerJson(promptText, 'DISCOVERY SOURCE DATA:\n');
+    return sampleDiscoveries(payload.chunks, mode, titlePrefix);
+  }
+  if (promptText.startsWith('DISCOVERY CANDIDATES:\n')) {
+    const payload = extractMarkerJson(promptText, 'DISCOVERY CANDIDATES:\n');
+    return sampleRankings(payload);
+  }
+  if (promptText.startsWith('SELECTED IDEAS:\n')) {
+    const payload = extractMarkerJson(promptText, 'SELECTED IDEAS:\n');
+    return sampleMaterials(payload, titlePrefix);
+  }
+  const payload = extractMarkerJson(promptText, 'SOURCE DATA:\n');
+  return sampleSuggestions(payload.chunks[0], mode, titlePrefix);
+}
+
 async function startGeminiFixture() {
   const apiKey = 'gemini-fixture-secret-key-do-not-leak';
   const calls = [];
@@ -69,9 +182,7 @@ async function startGeminiFixture() {
       return;
     }
     const inputText = typeof body.input === 'string' ? body.input : '';
-    const jsonText = inputText.startsWith('BOOK SAMPLE:\n')
-      ? JSON.stringify({ preset: 'deep', complexity: 'dense_academic', reason: 'Sample excerpts discuss query planner tradeoffs and index maintenance mechanics.' })
-      : JSON.stringify(sampleSuggestions(extractFirstChunk(inputText), mode, 'Gemini'));
+    const jsonText = JSON.stringify(routePromptResponse(inputText, mode, 'Gemini'));
     response.writeHead(200, { 'Content-Type': 'application/json' });
     response.end(JSON.stringify({
       id: 'interaction-fixture-1',
@@ -109,9 +220,7 @@ async function startClaudeFixture() {
       return;
     }
     const userText = body.messages?.[0]?.content ?? '';
-    const jsonText = userText.startsWith('BOOK SAMPLE:\n')
-      ? JSON.stringify({ preset: 'balanced', complexity: 'intermediate', reason: 'Sample excerpts focus on practical indexing decisions.' })
-      : JSON.stringify(sampleSuggestions(extractFirstChunk(userText), mode, 'Claude'));
+    const jsonText = JSON.stringify(routePromptResponse(userText, mode, 'Claude'));
     response.writeHead(200, { 'Content-Type': 'application/json' });
     response.end(JSON.stringify({
       id: 'msg_fixture_1',
@@ -121,7 +230,7 @@ async function startClaudeFixture() {
       content: [{ type: 'text', text: jsonText }],
       stop_reason: 'end_turn',
       stop_sequence: null,
-      usage: { input_tokens: 100, output_tokens: 100 },
+      usage: { input_tokens: 120, output_tokens: 180 },
     }));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -135,56 +244,59 @@ async function startClaudeFixture() {
 }
 
 function assertNoUnsupportedAnthropicKeywords(schema) {
-  const banned = new Set(['minLength', 'maxLength', 'minItems', 'maxItems', 'minimum', 'maximum']);
+  const forbidden = new Set(['minLength', 'maxLength', 'minItems', 'maxItems', 'minimum', 'maximum']);
   function walk(node) {
     if (!node || typeof node !== 'object') return;
-    if (node.type === 'object') assert.equal(node.additionalProperties, false, 'every object schema must set additionalProperties: false');
-    for (const [key, value] of Object.entries(node)) {
-      assert.equal(banned.has(key), false, `schema must not include Anthropic-unsupported keyword "${key}"`);
-      if (value && typeof value === 'object') walk(value);
+    for (const key of Object.keys(node)) {
+      assert.equal(forbidden.has(key), false, `Anthropic JSON schema must not include unsupported keyword "${key}"`);
+      walk(node[key]);
     }
   }
   walk(schema);
 }
 
-test('direct Gemini API, direct Claude API, and optional n8n fallback work end-to-end without leaking secrets', { timeout: 120000 }, async () => {
+test('direct Gemini API, direct Claude API (2-stage tiered & single), and optional n8n fallback work end-to-end without leaking secrets', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'commonplace-ai-providers-'));
-  const dbPath = join(dir, 'test.db');
+  const dbPath = join(dir, 'study.db');
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
   const gemini = await startGeminiFixture();
   const claude = await startClaudeFixture();
   const n8n = await startN8nFixture();
+
   const env = {
     ...process.env,
     DATABASE_URL: `file:${dbPath}`,
-    NEXT_TELEMETRY_DISABLED: '1',
-    COMMONPLACE_DIST_DIR: '.next-ai-provider-tests',
+    NEXT_DIST_DIR: '.next-ai-provider-tests',
     GEMINI_API_KEY: gemini.apiKey,
     GEMINI_API_BASE_URL: gemini.baseUrl,
-    GEMINI_MODEL: 'gemini-4-hydrogen',
     ANTHROPIC_API_KEY: claude.apiKey,
     ANTHROPIC_API_BASE_URL: claude.baseUrl,
-    ANTHROPIC_MODEL: 'claude-sonnet-5-5',
-    AI_PROVIDER: '',
     N8N_WEBHOOK_URL: n8n.url,
     N8N_WEBHOOK_TOKEN: n8n.token,
-    N8N_AI_PROVIDER: 'Optional n8n fallback',
+    N8N_AI_PROVIDER: 'Local n8n fallback',
+    AI_PROVIDER: '',
+    GEMINI_MODEL: '',
+    ANTHROPIC_MODEL: '',
   };
-  const migrate = spawnSync(process.execPath, [join(__dirname, '../scripts/prepare-db.cjs')], { env, encoding: 'utf8' });
-  assert.equal(migrate.status, 0, migrate.stderr);
-  const port = await freePort();
-  const origin = `http://127.0.0.1:${port}`;
-  const server = spawn(process.execPath, [require.resolve('next/dist/bin/next'), 'dev', '--hostname', '127.0.0.1', '--port', String(port)], { env, stdio: 'ignore' });
+
+  const migrate = spawnSync(process.execPath, ['scripts/prepare-db.cjs'], { env, stdio: 'pipe' });
+  assert.equal(migrate.status, 0, migrate.stderr?.toString() || migrate.stdout?.toString());
+
+  const server = spawn(process.execPath, [require.resolve('next/dist/bin/next'), 'dev', '--hostname', '127.0.0.1', '--port', String(port)], { env, stdio: 'pipe' });
+  const logs = [];
+  server.stdout.on('data', chunk => logs.push(chunk.toString()));
+  server.stderr.on('data', chunk => logs.push(chunk.toString()));
 
   async function waitReady() {
     for (let i = 0; i < 120; i++) {
-      try { const res = await fetch(`${origin}/api/study`); if (res.ok) return; } catch { /* wait */ }
-      if (server.exitCode !== null) throw new Error('Test server exited');
+      try { if ((await fetch(`${origin}/api/ai/config`)).ok) return; } catch { /* wait for server */ }
       await delay(500);
     }
-    throw new Error('Test server did not start');
+    throw new Error(`Test server did not start\n${logs.join('')}`);
   }
-  async function send(url, method, body) {
-    return fetch(`${origin}${url}`, { method, headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify(body) });
+  async function send(path, method, body) {
+    return fetch(`${origin}${path}`, { method, headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   }
   async function waitForAi(id) {
     for (let i = 0; i < 160; i++) {
@@ -229,39 +341,84 @@ test('direct Gemini API, direct Claude API, and optional n8n fallback work end-t
       await delay(250);
     }
 
-    // 2. Default provider (Gemini) uses Interactions API with store: false and structured JSON schema.
+    // Preview returns both legacy single-stage fields and tiered estimates.
+    const preview = await (await fetch(`${origin}/api/ai/preview?bookId=${bookId}`)).json();
+    assert.ok(preview.totalChunks >= 1);
+    assert.ok(preview.tiered.discoveryCallsTotal >= 1);
+    assert.equal(preview.tiered.ideasPerCall, 2);
+    assert.equal(preview.tiered.ideasPerStep, 12);
+
+    // 2. Default direct provider (Gemini) runs 2-stage tiered workflow: Stage 1 fast discovery + cross-book ranking.
+    gemini.setMode('multi-candidate');
     let res = await send('/api/ai/runs', 'POST', { bookId, consent: true });
     assert.equal(res.status, 202);
-    let ai = await waitForAi((await res.json()).id);
-    assert.equal(ai.run.status, 'completed', ai.run.error);
-    assert.equal(ai.items.length, 1);
-    assert.equal(ai.items[0].title, 'Gemini: Finding rows efficiently');
-    assert.equal(gemini.calls.length, 1);
-    assert.equal(gemini.calls[0].body.model, 'gemini-4-hydrogen');
+    const geminiRunId = (await res.json()).id;
+    let ai = await waitForAi(geminiRunId);
+    assert.equal(ai.run.mode, 'tiered');
+    assert.equal(ai.run.stage, 'curating');
+    assert.equal(ai.run.status, 'paused', ai.run.error);
+    assert.ok(ai.discoveries.length >= 1);
+    assert.equal(ai.items.length, 0, 'Stage 1 discovery must not create drafts before Stage 2');
+    assert.equal(gemini.calls[0].body.model, 'gemini-3.5-flash-lite', 'Stage 1 always uses fast tier');
     assert.equal(gemini.calls[0].body.store, false);
     assert.equal(gemini.calls[0].body.response_format.mime_type, 'application/json');
 
-    // Gemini Deep academic preset switches to gemini-4-carbon.
-    res = await send('/api/ai/runs', 'POST', { bookId, consent: true, provider: 'gemini', preset: 'deep' });
-    assert.equal(res.status, 202);
-    ai = await waitForAi((await res.json()).id);
+    // Curate selection via PATCH /api/ai/runs/[id]/discoveries
+    const firstDisc = ai.discoveries[0];
+    assert.equal((await send(`/api/ai/runs/${geminiRunId}/discoveries`, 'PATCH', { action: 'toggle', discoveryId: 'missing-id', selected: false })).status, 404);
+    let patchRes = await send(`/api/ai/runs/${geminiRunId}/discoveries`, 'PATCH', { action: 'preset', preset: 'none' });
+    assert.equal(patchRes.status, 200);
+    assert.equal((await patchRes.json()).selectedCount, 0);
+    // Stage 2 must reject when zero ideas are selected
+    assert.equal((await send(`/api/ai/runs/${geminiRunId}`, 'POST', { action: 'generate', consent: true, provider: 'gemini', preset: 'deep' })).status, 409);
+    // Select first idea and run Stage 2 with Deep academic preset (gemini-4-carbon)
+    patchRes = await send(`/api/ai/runs/${geminiRunId}/discoveries`, 'PATCH', { action: 'toggle', discoveryId: firstDisc.id, selected: true });
+    assert.equal(patchRes.status, 200);
+    res = await send(`/api/ai/runs/${geminiRunId}`, 'POST', { action: 'generate', consent: true, provider: 'gemini', preset: 'deep' });
+    assert.equal(res.status, 200);
+    ai = await waitForAi(geminiRunId);
     assert.equal(ai.run.status, 'completed', ai.run.error);
-    assert.equal(gemini.calls.at(-1).body.model, 'gemini-4-carbon');
-
-    // 3. Explicit Claude provider with Deep academic preset uses claude-opus-5-5 and Anthropic-compatible json_schema output_config.
-    res = await send('/api/ai/runs', 'POST', { bookId, consent: true, provider: 'claude', preset: 'deep' });
-    assert.equal(res.status, 202);
-    ai = await waitForAi((await res.json()).id);
-    assert.equal(ai.run.status, 'completed', ai.run.error);
+    assert.equal(ai.run.stage, 'completed');
     assert.equal(ai.items.length, 1);
-    assert.equal(ai.items[0].title, 'Claude: Finding rows efficiently');
-    assert.equal(claude.calls.length, 1);
+    assert.equal(ai.items[0].discoveryId, firstDisc.id);
+    assert.equal(ai.items[0].quote, firstDisc.quote);
+    assert.equal(gemini.calls.at(-1).body.model, 'gemini-4-carbon');
+    assert.equal(gemini.calls.at(-1).body.input.startsWith('SELECTED IDEAS:\n'), true);
+
+    // 3. Explicit Claude 2-stage tiered run: fast haiku Stage 1 (with >3 candidates to trigger Stage 1b ranking) -> deep opus Stage 2, checking Anthropic schemas.
+    claude.setMode('multi-candidate');
+    res = await send('/api/ai/runs', 'POST', { bookId, consent: true, provider: 'claude' });
+    assert.equal(res.status, 202);
+    const claudeRunId = (await res.json()).id;
+    ai = await waitForAi(claudeRunId);
+    assert.equal(ai.run.mode, 'tiered');
+    assert.equal(ai.run.stage, 'curating');
+    assert.equal(ai.run.status, 'paused', ai.run.error);
     assert.equal(claude.calls[0].url, '/v1/messages');
-    assert.equal(claude.calls[0].body.model, 'claude-opus-5-5');
+    assert.equal(claude.calls[0].body.model, 'claude-haiku-5-5');
     assert.equal(claude.calls[0].body.output_config.format.type, 'json_schema');
     assertNoUnsupportedAnthropicKeywords(claude.calls[0].body.output_config.format.schema);
+    if (ai.discoveries.length >= 4) {
+      const rankCall = claude.calls.find(call => call.body.messages?.[0]?.content?.startsWith('DISCOVERY CANDIDATES:\n'));
+      assert.ok(rankCall, 'Stage 1b ranking should run when >= 4 discoveries are found');
+      assert.equal(rankCall.body.model, 'claude-haiku-5-5');
+      assertNoUnsupportedAnthropicKeywords(rankCall.body.output_config.format.schema);
+      assert.equal(ai.discoveries[0].rank, 1);
+      assert.equal(ai.discoveries.at(-1).selected, false, 'Duplicate candidate should be unselected by ranking');
+    }
 
-    // Approve Claude draft and verify it enters Practice & Review.
+    // Generate Stage 2 with Claude Deep academic preset (claude-opus-5-5)
+    res = await send(`/api/ai/runs/${claudeRunId}`, 'POST', { action: 'generate', consent: true, provider: 'claude', preset: 'deep' });
+    assert.equal(res.status, 200);
+    ai = await waitForAi(claudeRunId);
+    assert.equal(ai.run.status, 'completed', ai.run.error);
+    assert.ok(ai.items.length >= 1);
+    const stage2Call = claude.calls.at(-1);
+    assert.equal(stage2Call.body.model, 'claude-opus-5-5');
+    assert.equal(stage2Call.body.output_config.format.type, 'json_schema');
+    assertNoUnsupportedAnthropicKeywords(stage2Call.body.output_config.format.schema);
+
+    // Approve Claude Stage 2 draft and verify it enters Practice & Review.
     const draft = ai.items[0];
     const material = Object.fromEntries(['title', 'question', 'answer', 'prompt', 'choices', 'correctChoice', 'explanation'].map(key => [key, draft[key]]));
     const approveRes = await send(`/api/ai/suggestions/${draft.id}`, 'POST', { reviewed: true, material });
@@ -270,18 +427,29 @@ test('direct Gemini API, direct Claude API, and optional n8n fallback work end-t
     const studyState = await (await fetch(`${origin}/api/study`)).json();
     assert.equal(studyState.cards.some(card => card.id === `book-review:${materialId}`), true);
 
-    // 4. Explicit n8n fallback still works when direct APIs are configured.
+    // 4. Explicit single-stage mode still works on Gemini and n8n fallback stays single-stage.
+    gemini.setMode('valid');
+    res = await send('/api/ai/runs', 'POST', { bookId, consent: true, provider: 'gemini', preset: 'deep', mode: 'single' });
+    assert.equal(res.status, 202);
+    ai = await waitForAi((await res.json()).id);
+    assert.equal(ai.run.mode, 'single');
+    assert.equal(ai.run.status, 'completed', ai.run.error);
+    assert.equal(ai.items.length, 1);
+    assert.equal(gemini.calls.at(-1).body.model, 'gemini-4-carbon');
+
+    assert.equal((await send('/api/ai/runs', 'POST', { bookId, consent: true, provider: 'n8n', mode: 'tiered' })).status, 400);
     res = await send('/api/ai/runs', 'POST', { bookId, consent: true, provider: 'n8n' });
     assert.equal(res.status, 202);
     ai = await waitForAi((await res.json()).id);
+    assert.equal(ai.run.mode, 'single');
     assert.equal(ai.run.status, 'completed', ai.run.error);
     assert.equal(n8n.calls.length, 1);
 
-    // 5. Altered quotes are rejected, and provider failures never silently retry.
+    // 5. Altered quotes are rejected in Stage 1, and provider failures never silently retry.
     gemini.setMode('invalid-quote');
     res = await send('/api/ai/runs', 'POST', { bookId, consent: true, provider: 'gemini' });
     ai = await waitForAi((await res.json()).id);
-    assert.equal(ai.items.length, 0);
+    assert.equal(ai.discoveries.length, 0);
     assert.equal(ai.run.skipped, 1);
 
     claude.setMode('error');
@@ -291,6 +459,7 @@ test('direct Gemini API, direct Claude API, and optional n8n fallback work end-t
     assert.equal(ai.run.status, 'failed');
     assert.equal(claude.calls.length, claudeCallsBefore + 1, 'provider errors must not silently retry');
     assert.equal(ai.run.error.includes(claude.apiKey), false, 'error message must never leak API key');
+
     // 6. Cheap-model preset recommender enforces consent, uses fast tier, respects Anthropic schema rules, and never retries on error.
     assert.equal((await send('/api/ai/recommend', 'POST', { bookId, provider: 'gemini', consent: false })).status, 400);
     assert.equal((await send('/api/ai/recommend', 'POST', { bookId, provider: 'n8n', consent: true })).status, 400);

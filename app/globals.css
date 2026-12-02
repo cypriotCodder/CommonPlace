@@ -1064,6 +1064,182 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
   margin-bottom: 10px;
 }
 
+/* 2-stage tiered AI workflow */
+.stage-strip {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 10px;
+}
+
+.stage-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.stage-step.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.stage-step.done {
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+  color: var(--ok-ink);
+}
+
+.stage-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.discovery-panel {
+  display: grid;
+  gap: 16px;
+}
+
+.discovery-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.discovery-head h2,
+.stage2-box h3,
+.drafts-section-title {
+  font-family: var(--font-serif);
+  margin: 0;
+  font-weight: 600;
+}
+
+.discovery-head h2,
+.drafts-section-title {
+  font-size: 22px;
+}
+
+.stage2-box h3 {
+  font-size: 19px;
+}
+
+.discovery-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.discovery-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.discovery-row {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.discovery-row.is-selected {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+.discovery-row:not(.is-selected) {
+  background: var(--surface-subtle);
+}
+
+.discovery-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.discovery-check-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 24px;
+}
+
+.discovery-check-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 3px 0 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+
+.discovery-title {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.discovery-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.stage2-box {
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+  display: grid;
+  gap: 12px;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
 /* Study — Apple Books serene reading, practice, review */
 .study-shell {
   display: grid;
@@ -1506,7 +1682,7 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
 }
 
 @media (forced-colors: active) {
-  .panel-card, .reading-paper, .practice-card, .flash-card, .draft-card, .btn, .choice-btn, .aa-popover {
+  .panel-card, .reading-paper, .practice-card, .flash-card, .draft-card, .discovery-row, .stage-step, .btn, .choice-btn, .aa-popover {
     border: 1px solid CanvasText;
   }
   .book-cover { border: 2px solid CanvasText; }

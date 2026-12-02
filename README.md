@@ -15,7 +15,7 @@ Tests use authored small PDF/EPUB fixtures, temporary databases, and separate lo
 Commonplace uses a three-destination layout inspired by Apple Books:
 
 - **Library:** Visual book shelf for importing text-based PDFs/EPUBs, filtering books, searching extracted text, saving exact passages with attribution, and managing book metadata or deletion.
-- **AI Workspace:** Select a ready book, configure your AI provider and model preset (or run the optional cheap-model preset recommender), confirm per-step sharing, and review/edit/accept source-grounded study drafts.
+- **AI Workspace:** Select a ready book, scan the whole book cheaply in Stage 1 to discover and rank source-verified passages, choose which ideas to keep locally, pick a Stage 2 model preset (or run the optional preset recommender), and review/edit/accept generated practice and recall drafts.
 - **Study:** Calm segmented tabs for **Reading & Notes** (with collapsible side notes), **Practice** (curated indexing + accepted book challenges), and **Review Queue**.
 
 Use the **`Aa`** button in the top bar to switch between **System**, **Light**, **Sepia**, and **Dark** themes and **Small / Medium / Large** reading text sizes. All fonts use local system typography with zero external font requests.

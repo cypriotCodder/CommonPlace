@@ -65,6 +65,7 @@ model TextUnit {
   text String
   passages Passage[]
   suggestions AiSuggestion[]
+  discoveries AiDiscovery[]
   @@unique([bookId, ordinal])
 }
 
@@ -91,22 +92,50 @@ model AiRun {
   bookId String
   book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
   topic String
+  mode String @default("single")
+  stage String @default("single")
   status String @default("running")
   batches Int @default(0)
   totalChunks Int @default(0)
   nextChunk Int @default(0)
   completed Int @default(0)
   skipped Int @default(0)
+  generated Int @default(0)
+  targetCount Int @default(0)
   error String?
   createdAt DateTime @default(now())
+  discoveries AiDiscovery[]
   suggestions AiSuggestion[]
   @@index([bookId, createdAt])
+}
+
+model AiDiscovery {
+  id String @id @default(cuid())
+  runId String
+  run AiRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  unitId String
+  unit TextUnit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  start Int
+  end Int
+  quote String
+  title String
+  reason String
+  priority String @default("useful")
+  rank Int @default(0)
+  selected Boolean @default(true)
+  status String @default("discovered")
+  createdAt DateTime @default(now())
+  suggestion AiSuggestion?
+  @@unique([runId, unitId, start, end])
+  @@index([runId, priority, rank])
 }
 
 model AiSuggestion {
   id String @id @default(cuid())
   runId String
   run AiRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  discoveryId String? @unique
+  discovery AiDiscovery? @relation(fields: [discoveryId], references: [id], onDelete: SetNull)
   unitId String
   unit TextUnit @relation(fields: [unitId], references: [id], onDelete: Cascade)
   start Int

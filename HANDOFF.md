@@ -1,6 +1,6 @@
 # Commonplace session handoff
 
-Prepared 2 December 2026 from the active local workspace at `/Users/nedim/repo/CommonPlace`.
+Prepared 3 December 2026 from the active local workspace at `/Users/nedim/repo/CommonPlace`.
 
 ## Start here
 
@@ -36,22 +36,27 @@ Commonplace is a local, single-user Next.js + React + TypeScript + SQLite (Prism
      - `app/components/StudyView.tsx`, `StudyReading.tsx`, `StudyPractice.tsx`, `StudyReview.tsx` — segmented tabs (**Reading & Notes** | **Practice** | **Review Queue**), centered serif reading column with collapsible side notes (`useNotes.ts` unchanged), `From your books` saved passages, curated Database indexing + book practice cards, and distraction-free recall flashcards.
    - Updated `DESIGN.md`, `README.md`, `.env.ai.example`, and added `docs/ai-providers.md`.
 
-## Fresh verification results (2 December 2026)
+4. **2-stage tiered whole-book AI workflow (default for Gemini & Claude):**
+   - Added additive SQLite migration `prisma/migrations/20261203000000_tiered_ai_workflow/migration.sql` (`AiRun.mode/stage/generated/targetCount`, `AiDiscovery`, and `AiSuggestion.discoveryId`), keeping existing runs and `n8n` fallback on single-stage.
+   - Stage 1 scans 4 chunks per fast-model call (up to 24 chunks / 6 calls per consented step) with verbatim SQLite quote verification, plus 1 compact metadata-only cross-book ranking/dedup pass when `> 3` ideas are discovered.
+   - Local curation via `PATCH /api/ai/runs/[id]/discoveries` (single toggles and `essential` / `recommended` / `all` / `none` bulk presets) with optimistic UI toggles, priority tags, and inline original-context inspection.
+   - Stage 2 generates practice and recall drafts only for selected ideas (`2 ideas/call`, up to `12 ideas / 6 calls` per consented step) using the learner's chosen Stage 2 preset (`Balanced`, `Deep academic`, `Fast & economical`) with `±1,200` chars of server-verified surrounding context keyed by `discoveryId`.
+
+## Fresh verification results (3 December 2026)
 
 All checks passed after the final edit:
+- `npm audit` — passed (0 vulnerabilities; `next@15.5.29`, `@next/eslint-plugin-next@15.5.29`, `eslint@10.16.0`, `typescript-eslint@8.74.0`, `cross-spawn` updated, plus `effect@3.22.6` override for `@prisma/config`)
 - `npm run lint` — passed (0 errors, 0 warnings)
 - `npm run typecheck` — passed
-- `npm test` — 7/7 passed (includes new `tests/ai-providers.test.cjs` testing Gemini, Claude, presets, `/api/ai/recommend`, and n8n fallback against local mock servers)
-- `npm run test:e2e` — 18/18 passed across Chromium & WebKit (updated `tests/browser/journey.spec.ts` and `tests/browser/study-state.spec.ts`; includes WCAG 2.2 AA axe scans across Light, Sepia, and Dark themes, 320px reflow, reduced motion, zero external network requests, keyboard flows, and AI Workspace provider/preset/recommender flows)
-- `npm run build` — passed
-
-- `npm audit` — passed (0 vulnerabilities; `next@15.5.29`, `@next/eslint-plugin-next@15.5.29`, `eslint@10.16.0`, `typescript-eslint@8.74.0`, `cross-spawn` updated, plus `effect@3.22.6` override for `@prisma/config`)
-- **Live AI API smoke test** (read-only against real text from *A Philosophy of Software Design, 2nd Edition*, `data/commonplace.db` untouched):
-  - **Gemini:** `gemini-3.5-flash-lite` passed preset recommendation (`balanced` / `intermediate`) and a live study batch (2/2 suggestions passed Zod validation and exact verbatim substring grounding). `gemini-4-hydrogen` accepted the request format but returned an upstream `503` high-demand error at test time.
-  - **Claude:** `claude-haiku-5-5` passed preset recommendation (`balanced` / `intermediate`), and `claude-sonnet-5-5` passed a live study batch (3/3 suggestions passed Zod validation and exact verbatim substring grounding).
+- `npm test` — 7/7 passed (includes Gemini & Claude 2-stage tiered discovery, cross-book ranking, curation, Stage 2 generation, Anthropic schema checks, single-stage, `/api/ai/recommend`, and n8n fallback)
+- `npm run test:e2e` — 18/18 passed across Chromium & WebKit (includes full 2-stage tiered UI flow, consent resets, WCAG 2.2 AA axe scans, and 320px reflow)
+- `npm run build` — passed (Next.js 15.5.29)
+- **Live 2-stage AI API smoke test** (read-only against real text from *A Philosophy of Software Design, 2nd Edition*, `data/commonplace.db` untouched):
+  - **Gemini:** `gemini-3.5-flash-lite` passed Stage 1 discovery (4/4 verbatim-verified), Stage 1b ranking (4/4 ranked), and Stage 2 generation (2/2 valid study materials); `gemini-4-hydrogen` accepted the request shape but returned an upstream `503` high-demand error at test time.
+  - **Claude:** `claude-haiku-5-5` passed Stage 1 discovery (4/4 verbatim-verified) and Stage 1b ranking (4/4 ranked), and `claude-sonnet-5-5` passed Stage 2 generation (2/2 valid study materials).
 
 ## Open follow-ups & not-yet-verified items
 
 - **Live `gemini-4-hydrogen` / deep presets:** Re-test `gemini-4-hydrogen` (returned transient upstream `503` high demand) and optional deep presets (`gemini-4-carbon`, `claude-opus-5-5`) when desired.
 - **Manual accessibility & device checks:** VoiceOver/screen-reader review and physical mobile/touch testing remain manual follow-ups beyond automated axe scans.
-- **Potential next feature:** Upgrade AI Workspace from 2-chunk single-stage batches to a **2-stage tiered whole-book workflow** (fast model discovers & ranks passages across the book → deep model generates applied challenges & recall cards for chosen ideas), or build the manual subscription-chat workflow documented in `docs/subscription-study-plan.md`.
+- **Potential next feature:** Build the manual subscription-chat workflow documented in `docs/subscription-study-plan.md`, or add multi-concept study desks beyond Database indexing.

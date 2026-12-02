@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { cards } from '../../lib/content';
 import type { StudyAction, StudySnapshot } from '../../lib/study-types';
 
@@ -139,10 +140,47 @@ test('failed practice and review saves can retry without advancing', async ({ pa
   await expect(page.getByRole('progressbar', { name: 'Indexing activities completed' })).toHaveAttribute('aria-valuenow', '2');
 });
 
-test('AI Workspace provider picker, preset selector, and recommender reset consent and send chosen target', async ({ page }) => {
+test('AI Workspace 2-stage tiered workflow curates discoveries, recommends Stage 2 preset, resets consent, and generates drafts', async ({ page }) => {
   const bookId = '11111111-1111-4111-8111-111111111111';
   const started: unknown[] = [];
+  const generatedCalls: unknown[] = [];
+  const selectionPatches: unknown[] = [];
   const recommendCalls: unknown[] = [];
+  let runCreated = false;
+  let stage2Done = false;
+  let discoveries = [
+    {
+      id: 'cdisc000000000001',
+      unitId: 'u1',
+      start: 0,
+      end: 36,
+      quote: 'An index helps locate matching rows.',
+      title: 'Index lookup efficiency',
+      reason: 'Core mechanism explaining how indexes avoid full table scans.',
+      priority: 'essential',
+      rank: 1,
+      selected: true,
+      status: 'discovered',
+      unit: { bookId, location: 'Section 1' },
+      suggestion: null as { id: string; status: string } | null,
+    },
+    {
+      id: 'cdisc000000000002',
+      unitId: 'u1',
+      start: 37,
+      end: 78,
+      quote: 'Extra indexes add write maintenance cost.',
+      title: 'Write amplification tradeoff',
+      reason: 'Important secondary cost when adding indexes.',
+      priority: 'useful',
+      rank: 2,
+      selected: true,
+      status: 'discovered',
+      unit: { bookId, location: 'Section 1' },
+      suggestion: null as { id: string; status: string } | null,
+    },
+  ];
+
   await page.route('**/api/study', route => route.fulfill({ json: snapshot() }));
   await page.route('**/api/books', route => route.fulfill({
     json: [{ id: bookId, title: 'Sample Book', author: 'Author', format: 'epub', status: 'ready', progress: 1, total: 1, error: null, _count: { units: 1, passages: 0 } }],
@@ -189,48 +227,172 @@ test('AI Workspace provider picker, preset selector, and recommender reset conse
       },
     });
   });
-  await page.route('**/api/ai/preview**', route => route.fulfill({ json: { totalChunks: 1, totalCalls: 1, callsPerStep: 1, charactersPerStep: 500 } }));
-  await page.route('**/api/ai/runs?**', route => route.fulfill({ json: [] }));
+  await page.route('**/api/ai/preview**', route => route.fulfill({
+    json: {
+      totalChunks: 8,
+      totalCalls: 4,
+      callsPerStep: 4,
+      charactersPerStep: 20000,
+      tiered: {
+        discoveryCallsTotal: 2,
+        discoveryCallsPerStep: 2,
+        discoveryChunksPerStep: 8,
+        discoveryCharsPerStep: 20000,
+        ideasPerCall: 2,
+        ideasPerStep: 12,
+      },
+    },
+  }));
+  await page.route('**/api/ai/runs?**', route => route.fulfill({
+    json: runCreated
+      ? [{
+          id: 'crun0000000000001',
+          mode: 'tiered',
+          stage: stage2Done ? 'completed' : 'curating',
+          status: stage2Done ? 'completed' : 'paused',
+          totalChunks: 8,
+          nextChunk: 8,
+          completed: 2,
+          batches: 2,
+          skipped: 0,
+          generated: stage2Done ? 1 : 0,
+          targetCount: stage2Done ? 1 : 0,
+          error: null,
+          createdAt: new Date().toISOString(),
+        }]
+      : [],
+  }));
   await page.route('**/api/ai/runs', async route => {
     if (route.request().method() === 'POST') {
       started.push(route.request().postDataJSON());
+      runCreated = true;
       await route.fulfill({ status: 202, json: { id: 'crun0000000000001' } });
       return;
     }
     await route.fulfill({ json: [] });
   });
-  await page.route('**/api/ai/runs/crun0000000000001', route => route.fulfill({
-    json: { run: { id: 'crun0000000000001', status: 'completed', totalChunks: 1, nextChunk: 1, completed: 1, batches: 1, skipped: 0, error: null, createdAt: new Date().toISOString() }, items: [], nextCursor: null },
-  }));
+  await page.route('**/api/ai/runs/crun0000000000001/discoveries', async route => {
+    const body = route.request().postDataJSON() as { action: string; discoveryId?: string; selected?: boolean; preset?: string };
+    selectionPatches.push(body);
+    if (body.action === 'toggle') {
+      discoveries = discoveries.map(item => item.id === body.discoveryId ? { ...item, selected: Boolean(body.selected) } : item);
+    } else if (body.action === 'preset' && body.preset === 'essential') {
+      discoveries = discoveries.map(item => ({ ...item, selected: item.priority === 'essential' }));
+    }
+    const selectedCount = discoveries.filter(item => item.selected).length;
+    await route.fulfill({ json: { ok: true, selectedCount, pendingSelectedCount: selectedCount } });
+  });
+  await page.route('**/api/ai/runs/crun0000000000001', async route => {
+    if (route.request().method() === 'POST') {
+      generatedCalls.push(route.request().postDataJSON());
+      stage2Done = true;
+      discoveries = discoveries.map(item => item.selected ? { ...item, status: 'generated', suggestion: { id: 'csug0000000000001', status: 'draft' } } : item);
+      await route.fulfill({ json: { ok: true } });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        run: {
+          id: 'crun0000000000001',
+          mode: 'tiered',
+          stage: stage2Done ? 'completed' : 'curating',
+          status: stage2Done ? 'completed' : 'paused',
+          totalChunks: 8,
+          nextChunk: 8,
+          completed: 2,
+          batches: 2,
+          skipped: 0,
+          generated: stage2Done ? 1 : 0,
+          targetCount: stage2Done ? 1 : 0,
+          error: null,
+          createdAt: new Date().toISOString(),
+        },
+        discoveries,
+        items: stage2Done
+          ? [{
+              id: 'csug0000000000001',
+              discoveryId: 'cdisc000000000001',
+              unitId: 'u1',
+              quote: 'An index helps locate matching rows.',
+              reason: 'Core mechanism explaining how indexes avoid full table scans.',
+              timeSensitive: false,
+              freshnessNote: 'Freshness not checked; based on the book content.',
+              status: 'draft',
+              title: 'Index lookup efficiency',
+              question: 'What does an index help a query avoid?',
+              answer: 'Scanning every row in a table.',
+              prompt: 'Which action speeds up selective lookups?',
+              choices: [
+                { id: 'a', text: 'Add a targeted index.' },
+                { id: 'b', text: 'Scan every row.' },
+              ],
+              correctChoice: 'a',
+              explanation: 'A targeted index avoids full-table scans.',
+              unit: { bookId, location: 'Section 1' },
+            }]
+          : [],
+        nextCursor: null,
+      },
+    });
+  });
 
   await open(page);
   await navigate(page, 'AI Workspace');
   const workspace = page.locator('[data-view="workspace"]');
   const picker = workspace.getByLabel('AI provider');
-  const presetPicker = workspace.getByLabel('Model preset');
   await expect(picker).toHaveValue('gemini');
-  await expect(presetPicker).toHaveValue('balanced');
-  const consent = workspace.getByRole('checkbox', { name: /Send this step/ });
-  await expect(consent).toHaveAccessibleName(/Google Gemini \(gemini-4-hydrogen\)/);
-  await consent.check();
 
+  const stage1Consent = workspace.getByRole('checkbox', { name: /Send this Stage 1 discovery step/ });
+  await expect(stage1Consent).toHaveAccessibleName(/Google Gemini \(gemini-3\.5-flash-lite\)/);
+  await stage1Consent.check();
+
+  // Switching provider resets Stage 1 consent and updates fast model name
   await picker.selectOption('claude');
-  await expect(consent).not.toBeChecked();
-  await expect(consent).toHaveAccessibleName(/Anthropic Claude \(claude-sonnet-5-5\)/);
-  await consent.check();
+  await expect(stage1Consent).not.toBeChecked();
+  await expect(stage1Consent).toHaveAccessibleName(/Anthropic Claude \(claude-haiku-5-5\)/);
+  await stage1Consent.check();
+  await workspace.getByRole('button', { name: 'Start Stage 1 discovery' }).click();
+  await expect.poll(() => started.length).toBe(1);
+  expect(started[0]).toEqual({ bookId, consent: true, mode: 'tiered', provider: 'claude' });
+
+  // Stage 1 complete: discovered ideas appear for local curation
+  await expect(workspace.getByRole('heading', { name: 'Discovered ideas' })).toBeVisible();
+  await expect(workspace.getByText('2 of 2 selected · 0 drafts ready')).toBeVisible();
+
+  // Uncheck the second idea locally via PATCH
+  await workspace.getByRole('checkbox', { name: 'Write amplification tradeoff' }).uncheck();
+  await expect.poll(() => selectionPatches.length).toBe(1);
+  expect(selectionPatches[0]).toEqual({ action: 'toggle', discoveryId: 'cdisc000000000002', selected: false });
+  await expect(workspace.getByText('1 of 2 selected · 0 drafts ready')).toBeVisible();
+
+  // Stage 2 preset selector & recommender reset Stage 2 consent
+  const stage2Preset = workspace.getByLabel('Stage 2 model preset');
+  await expect(stage2Preset).toHaveValue('balanced');
+  const stage2Consent = workspace.getByRole('checkbox', { name: /Send 1 selected idea and surrounding book context/ });
+  await expect(stage2Consent).toHaveAccessibleName(/Anthropic Claude \(claude-sonnet-5-5\)/);
+  await stage2Consent.check();
 
   await workspace.getByRole('button', { name: 'Recommend preset for this book…' }).click();
   await workspace.getByRole('button', { name: 'Get recommendation' }).click();
   await expect.poll(() => recommendCalls.length).toBe(1);
   expect(recommendCalls[0]).toEqual({ bookId, provider: 'claude', consent: true });
   await expect(workspace.getByText(/Recommended: Deep academic \(claude-opus-5-5\)/)).toBeVisible();
-  await expect(presetPicker).toHaveValue('deep');
-  await expect(consent).not.toBeChecked();
-  await expect(consent).toHaveAccessibleName(/Anthropic Claude \(claude-opus-5-5\)/);
-  await expect(workspace.getByRole('button', { name: 'Start new book analysis' })).toBeDisabled();
+  await expect(stage2Preset).toHaveValue('deep');
+  await expect(stage2Consent).not.toBeChecked();
+  await expect(stage2Consent).toHaveAccessibleName(/Anthropic Claude \(claude-opus-5-5\)/);
+  await expect(workspace.getByRole('button', { name: 'Generate study drafts (1)' })).toBeDisabled();
 
-  await consent.check();
-  await workspace.getByRole('button', { name: 'Start new book analysis' }).click();
-  await expect.poll(() => started.length).toBe(1);
-  expect(started[0]).toEqual({ bookId, consent: true, provider: 'claude', preset: 'deep' });
+  // Confirm Stage 2 consent and generate drafts
+  await stage2Consent.check();
+  await workspace.getByRole('button', { name: 'Generate study drafts (1)' }).click();
+  await expect.poll(() => generatedCalls.length).toBe(1);
+  expect(generatedCalls[0]).toEqual({ action: 'generate', consent: true, provider: 'claude', preset: 'deep' });
+  await expect(workspace.getByRole('heading', { name: 'Study drafts to review' })).toBeVisible();
+  await expect(workspace.locator('.draft-card h3')).toHaveText('Index lookup efficiency');
+
+  // Verify WCAG 2.2 AA accessibility and 320px narrow reflow with discoveries & drafts rendered
+  const axeResult = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(axeResult.violations).toEqual([]);
+  await page.setViewportSize({ width: 320, height: 900 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
