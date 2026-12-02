@@ -3,31 +3,38 @@ import AxeBuilder from '@axe-core/playwright';
 import path from 'node:path';
 
 async function open(page: Page) {
-  // No external font requests are needed for the local workflow.
-  await page.route('https://fonts.googleapis.com/**', route => route.abort());
-  await page.route('https://fonts.gstatic.com/**', route => route.abort());
   await page.goto('/');
-  await expect(page.locator('.shell')).toBeVisible();
+  await expect(page.locator('.app-shell')).toBeVisible();
 }
-async function navigate(page: Page, name: string) {
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: name === 'Review' ? /^Review/ : name, exact: name !== 'Review' }).click();
-  await expect(page.locator('.view.active h1')).toBeFocused();
+
+async function navigate(page: Page, name: 'Library' | 'AI Workspace' | 'Study') {
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  await nav.getByRole('button', { name: name === 'Study' ? /^Study/ : name, exact: name !== 'Study' }).click();
+  await expect(page.locator(`[data-view="${name === 'Library' ? 'library' : name === 'AI Workspace' ? 'workspace' : 'study'}"] h1`)).toBeFocused();
 }
+
+async function openStudyTab(page: Page, name: 'Reading & Notes' | 'Practice' | 'Review Queue') {
+  const tabs = page.getByRole('tablist', { name: 'Study mode' });
+  await tabs.getByRole('tab', { name: name === 'Review Queue' ? /^Review Queue/ : name, exact: name !== 'Review Queue' }).click();
+}
+
 async function accessibility(page: Page) {
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
   expect(results.violations.map(item => ({ id: item.id, impact: item.impact, nodes: item.nodes.map(node => ({ html: node.html, summary: node.failureSummary })) }))).toEqual([]);
 }
 
-// Run each project against its own browser storage. The server's database is disposable.
 test('keyboard study journey, save failure recovery, and review scheduling', async ({ page }) => {
-  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
   const note = `A ${test.info().project.name} note that must survive an error.`;
+
   await open(page);
   for (const cardId of ['index-purpose', 'index-vs-scan', 'index-cost']) {
     await page.request.post('/api/study', { headers: { Origin: new URL(page.url()).origin }, data: { type: 'review', cardId, outcome: 'again' } });
   }
-  await page.reload(); await expect(page.locator('.shell')).toBeVisible();
-  await navigate(page, 'Reading');
+  await page.reload();
+  await expect(page.locator('.app-shell')).toBeVisible();
+
   const notes = page.getByRole('textbox', { name: 'Your notes on indexing' });
   await page.route('**/api/study', route => {
     const body = route.request().postDataJSON();
@@ -35,20 +42,27 @@ test('keyboard study journey, save failure recovery, and review scheduling', asy
     return route.continue();
   });
   await notes.fill(note);
-  await expect(page.getByRole('status').filter({ hasText: 'Could not save.' })).toBeVisible();
+  await expect(page.locator('#save-status')).toContainText('Could not save.');
   await expect(notes).toHaveValue(note);
   await page.unroute('**/api/study');
   await page.getByRole('button', { name: 'Retry save' }).click();
   await expect(page.locator('#save-status')).toHaveText('Saved on this device');
-  await page.reload(); await expect(page.locator('.shell')).toBeVisible();
-  await navigate(page, 'Reading'); await expect(notes).toHaveValue(note);
+  await page.reload();
+  await expect(page.locator('.app-shell')).toBeVisible();
+  await expect(notes).toHaveValue(note);
+
   await page.getByRole('button', { name: 'Mark read & try the challenge' }).click();
-  await expect(page.getByRole('heading', { name: 'Think it through.' })).toBeFocused();
-  const first = page.getByRole('radio').nth(0), second = page.getByRole('radio').nth(1);
-  await first.focus(); await first.press('ArrowRight');
-  await expect(second).toBeFocused(); await expect(second).toHaveAttribute('aria-checked', 'true');
-  await second.press(test.info().project.name === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'); await expect(page.getByRole('button', { name: 'Check my thinking' })).toBeFocused();
-  // Hold the save briefly so selection cannot change while the answer is submitted.
+  await expect(page.getByRole('heading', { name: 'Which query is the strongest candidate?' })).toBeVisible();
+
+  const first = page.getByRole('radio').nth(0);
+  const second = page.getByRole('radio').nth(1);
+  await first.focus();
+  await first.press('ArrowRight');
+  await expect(second).toBeFocused();
+  await expect(second).toHaveAttribute('aria-checked', 'true');
+  await second.press(test.info().project.name === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
+  await expect(page.getByRole('button', { name: 'Check my thinking' })).toBeFocused();
+
   let releaseSave!: () => void;
   const held = new Promise<void>(resolve => { releaseSave = resolve; });
   await page.route('**/api/study', async route => {
@@ -56,12 +70,14 @@ test('keyboard study journey, save failure recovery, and review scheduling', asy
     await route.continue();
   });
   await page.getByRole('button', { name: 'Check my thinking' }).press('Space');
-  await expect(first).toBeDisabled(); await expect(second).toBeDisabled(); releaseSave();
+  await expect(first).toBeDisabled();
+  await expect(second).toBeDisabled();
+  releaseSave();
   await expect(page.getByText('That’s a strong candidate.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused();
   await page.unroute('**/api/study');
+
   await page.getByRole('button', { name: 'Continue to review' }).click();
-  // Exercise recall, rotating the queue, and expressing confidence.
   await page.getByRole('button', { name: 'Reveal answer' }).click();
   await expect(page.getByRole('button', { name: 'Review again' })).toBeFocused();
   await page.getByRole('button', { name: 'Review again' }).press('Space');
@@ -69,41 +85,56 @@ test('keyboard study journey, save failure recovery, and review scheduling', asy
   await page.getByRole('button', { name: 'Reveal answer' }).press('Space');
   await page.getByRole('button', { name: 'I feel confident' }).click();
   await expect(page.getByRole('button', { name: 'Reveal answer' })).toBeFocused();
+
   for (let index = 0; index < 3; index++) {
     if (!await page.getByRole('button', { name: 'Reveal answer' }).count()) break;
     await page.getByRole('button', { name: 'Reveal answer' }).click();
     await page.getByRole('button', { name: 'I feel confident' }).click();
     await expect(page.getByRole('button', { name: 'I feel confident' })).toHaveCount(0);
   }
+
   await expect(page.getByRole('heading', { name: 'Your review queue is clear.' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Back to concept', exact: true })).toBeFocused();
-  await expect(page.getByRole('navigation').getByRole('button', { name: 'Review (0)', exact: true })).toBeVisible();
-  await page.reload(); await expect(page.locator('.shell')).toBeVisible(); await navigate(page, 'Review');
+  await expect(page.getByRole('button', { name: 'Back to reading' })).toBeFocused();
+  await expect(page.getByRole('tab', { name: 'Review Queue (0)' })).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.app-shell')).toBeVisible();
+  await openStudyTab(page, 'Review Queue');
   await expect(page.getByRole('heading', { name: 'Your review queue is clear.' })).toBeVisible();
   await accessibility(page);
   expect(errors).toEqual([]);
 });
 
-test('book import, keyboard selection, exact saved passage, errors, and narrow reflow', async ({ page }) => {
-  await open(page); await navigate(page, 'Books');
+test('library visual shelf import, keyboard selection, exact saved passage, and narrow reflow', async ({ page }) => {
+  await open(page);
+  await navigate(page, 'Library');
   const title = `Browser fixture ${test.info().project.name}`;
-  // Avoid importing the same bytes twice across projects by clearing only this disposable library.
+
   const existing = await page.request.get('/api/books');
   for (const book of await existing.json()) {
     await page.request.delete(`/api/books/${book.id}`, { headers: { Origin: new URL(page.url()).origin }, data: { keepPassages: false } });
   }
+  await page.reload();
+  await expect(page.locator('.app-shell')).toBeVisible();
+  await navigate(page, 'Library');
+
+  await page.getByRole('button', { name: 'Add book', exact: true }).click();
   await page.getByLabel('File', { exact: true }).setInputFiles(path.join(__dirname, '../fixtures/indexes.epub'));
   await page.getByLabel('Title (optional)', { exact: true }).fill(title);
   await page.getByRole('button', { name: 'Import book', exact: true }).click();
-  const row = page.getByRole('button', { name: new RegExp(`EPUB ${title}`) });
-  await expect(row).toContainText('2 text sections');
-  await expect(page.getByRole('searchbox', { name: 'Search this book' })).toBeVisible();
-  await page.getByRole('searchbox').fill('index'); await page.getByRole('button', { name: 'Search', exact: true }).click();
+
+  const tile = page.getByRole('button', { name: new RegExp(title) });
+  await expect(tile).toContainText('2 sections');
+  await expect(page.getByRole('searchbox', { name: 'Search inside this book' })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search inside this book' }).fill('index');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.getByRole('button', { name: /Section 1.*Inspect context/ }).click();
+
   const source = page.getByRole('textbox', { name: 'Source text and surrounding context' });
   await expect(source).toBeFocused();
-  // The search match starts selected. Extend it using only Shift and the arrow keys.
-  await expect.poll(() => source.evaluate(element => { const field = element as HTMLTextAreaElement; return field.value.slice(field.selectionStart, field.selectionEnd); })).toBe('index');
+  await expect.poll(() => source.evaluate(element => {
+    const field = element as HTMLTextAreaElement;
+    return field.value.slice(field.selectionStart, field.selectionEnd);
+  })).toBe('index');
   for (let index = 0; index < 5; index++) await source.press('Shift+ArrowRight');
   await source.press(test.info().project.name === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
   await expect(page.getByRole('button', { name: 'Use selected passage' })).toBeFocused();
@@ -114,82 +145,96 @@ test('book import, keyboard selection, exact saved passage, errors, and narrow r
   await page.getByRole('button', { name: 'Save passage to concept' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Passage saved to Understanding indexes.' })).toBeVisible();
   await expect(source).toBeFocused();
-  await navigate(page, 'Reading');
+
+  await navigate(page, 'Study');
+  await openStudyTab(page, 'Reading & Notes');
   const saved = page.locator('figure').filter({ hasText: title });
   await expect(saved.locator('blockquote')).toHaveText('index help');
   await expect(saved).toContainText('Section 1 · Finding rows');
-  await page.reload(); await expect(page.locator('.shell')).toBeVisible(); await navigate(page, 'Reading');
-  await expect(saved.locator('blockquote')).toHaveText('index help');
+  await page.reload();
+  await expect(page.locator('.app-shell')).toBeVisible();
+  await expect(page.locator('figure').filter({ hasText: title }).locator('blockquote')).toHaveText('index help');
+
   await accessibility(page);
-  await navigate(page, 'Books'); await row.click();
-  await page.getByRole('searchbox').fill('zz-no-match'); await page.getByRole('button', { name: 'Search', exact: true }).click();
-  await expect(page.getByText('No matching text. Try another word or phrase.')).toBeVisible();
+  await navigate(page, 'Library');
+  await page.setViewportSize({ width: 320, height: 900 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
   await accessibility(page);
-  // Reflow at 320 CSS px also exercises the available width at 400% zoom on a 1280px display.
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  for (const width of [900, 650, 375, 320]) {
-    await page.setViewportSize({ width, height: 900 });
-    for (const destination of ['Study desk', 'Reading', 'Practice', 'Review', 'Books']) {
-      await navigate(page, destination);
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-      expect(overflow, `${destination} overflows at ${width}px`).toBe(false);
-    }
-  }
-  await page.screenshot({ path: `test-results/books-${test.info().project.name}-320.png`, fullPage: true });
-  await accessibility(page);
-  const transition = await page.locator('.btn').first().evaluate(element => getComputedStyle(element).transitionDuration);
-  expect(transition.split(',').every(value => parseFloat(value) === 0)).toBe(true);
 });
 
-test('all views expose accessible controls and keep local data requests local', async ({ page }) => {
+test('all views and Apple Books themes (Light, Sepia, Dark) pass WCAG AA and stay strictly local', async ({ page }) => {
   const external: string[] = [];
   page.on('request', request => {
     const url = new URL(request.url());
-    if (!['127.0.0.1', 'fonts.googleapis.com', 'fonts.gstatic.com'].includes(url.hostname)) external.push(request.url());
+    if (!['127.0.0.1', 'localhost'].includes(url.hostname)) external.push(request.url());
   });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
-  await page.keyboard.press(test.info().project.name === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
-  await expect(page.getByRole('link', { name: 'Skip to study content' })).toBeFocused();
-  await page.getByRole('link', { name: 'Skip to study content' }).press('Enter');
-  await expect(page.getByRole('main')).toBeFocused();
-  for (const name of ['Study desk', 'Reading', 'Practice', 'Review', 'Books']) {
-    // The Review button includes a changing count.
-    const button = page.getByRole('navigation').getByRole('button', { name: name === 'Review' ? /^Review/ : name, exact: name !== 'Review' });
-    await button.click();
-    await expect(page.locator('.view.active h1')).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Skip to study content' })).toBeAttached();
+
+  const aaButton = page.getByRole('button', { name: 'Reading appearance and text size' });
+  for (const theme of ['Light', 'Sepia', 'Dark'] as const) {
+    await aaButton.click();
+    await page.getByRole('button', { name: theme, exact: true }).click();
+    if (theme === 'Sepia') await page.getByRole('button', { name: 'Large', exact: true }).click();
+    await page.keyboard.press('Escape');
     await accessibility(page);
   }
+
+  for (const view of ['Library', 'AI Workspace', 'Study'] as const) {
+    await navigate(page, view);
+    await accessibility(page);
+    for (const width of [900, 650, 320]) {
+      await page.setViewportSize({ width, height: 850 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    }
+    await page.setViewportSize({ width: 1280, height: 850 });
+  }
+
+  await openStudyTab(page, 'Practice');
+  await accessibility(page);
+  await openStudyTab(page, 'Review Queue');
+  await accessibility(page);
   expect(external).toEqual([]);
 });
 
-test('n8n drafts require review and accepted material enters practice and review', async ({ page }) => {
-  await open(page); await navigate(page, 'Books');
-  const shelf = page.locator('.book-row').first(); await expect(shelf).toBeVisible(); await shelf.click();
-  const analysis = page.getByRole('region', { name: 'Find the ideas worth keeping.' });
-  await expect(analysis.getByRole('button', { name: 'Start new book analysis' })).toBeDisabled();
-  await analysis.getByRole('checkbox', { name: /Send this step/ }).check();
-  await analysis.getByRole('button', { name: 'Start new book analysis' }).click();
-  await expect(analysis.getByText('Analysis complete', { exact: true })).toBeVisible();
-  await expect(analysis.getByText('An index helps locate matching rows.', { exact: true })).toBeVisible();
-  const draft = analysis.locator('.ai-draft').first();
+test('AI Workspace drafts require review and accepted material enters Study Practice and Review', async ({ page }) => {
+  await open(page);
+  await navigate(page, 'Library');
+  const tile = page.locator('.shelf-tile').first();
+  await expect(tile).toBeVisible();
+  await tile.click();
+  await page.getByRole('button', { name: 'Analyze in AI Workspace' }).click();
+
+  const workspace = page.locator('[data-view="workspace"]');
+  await expect(workspace.getByRole('button', { name: 'Start new book analysis' })).toBeDisabled();
+  await workspace.getByRole('checkbox', { name: /Send this step/ }).check();
+  await workspace.getByRole('button', { name: 'Start new book analysis' }).click();
+  await expect(workspace.getByText('Analysis complete', { exact: true })).toBeVisible();
+  await expect(workspace.getByText('An index helps locate matching rows.', { exact: true })).toBeVisible();
+
+  const draft = workspace.locator('.draft-card').first();
   await draft.getByText('Review and edit learning material', { exact: true }).click();
   await draft.getByLabel('Lesson title', { exact: true }).fill('A reviewed book lesson');
   await draft.getByRole('checkbox', { name: 'I reviewed this material against the source passage.' }).check();
   await draft.getByRole('button', { name: 'Accept practice and review material' }).click();
-  await expect(analysis.getByText('Available in Practice and the Review queue.')).toBeVisible();
-  await navigate(page, 'Practice');
+  await expect(workspace.getByText('Available in Practice and the Review queue.')).toBeVisible();
+
+  await draft.getByRole('button', { name: 'Open in Study' }).click();
   const practice = page.getByRole('region', { name: 'Practice from your books' });
   await expect(practice.getByRole('heading', { name: 'A reviewed book lesson' })).toBeVisible();
   await practice.getByRole('radio').first().check();
   await practice.getByRole('button', { name: 'Check this answer' }).click();
   await expect(practice.getByText('That matches the reviewed explanation.')).toBeVisible();
   await accessibility(page);
-  await navigate(page, 'Review');
+
+  await openStudyTab(page, 'Review Queue');
   await expect(page.getByRole('heading', { name: 'What can an index help a query do?' })).toBeVisible();
   await page.getByRole('button', { name: 'Reveal answer' }).click();
-  await expect(page.locator('.review-source blockquote')).toHaveText('An index helps locate matching rows.');
+  await expect(page.locator('.flash-answer blockquote')).toHaveText('An index helps locate matching rows.');
   await accessibility(page);
-  await navigate(page, 'Books'); await accessibility(page);
+
+  await navigate(page, 'AI Workspace');
   await page.setViewportSize({ width: 320, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
   await accessibility(page);

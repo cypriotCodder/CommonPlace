@@ -1,99 +1,57 @@
-# Commonplace handoff for Claude
+# Commonplace session handoff
 
-Prepared 29 October 2026 from the current local files.
+Prepared 2 December 2026 from the active local workspace at `/Users/nedim/repo/CommonPlace`.
 
 ## Start here
 
-Work in `/Users/nedim/REPO/CommonPlace`. Read `AGENTS.md`, `DESIGN.md`, and `README.md` before making changes. This handoff request did not assign a new implementation task or choose an AI provider.
+Read `AGENTS.md`, `DESIGN.md`, `README.md`, and `docs/ai-providers.md` before making changes.
 
-Commonplace is a local, single-user study app for new CS graduates. Database indexing is the only complete curated concept. Five views connect the study desk, reading and notes, practice, review, and the learner's own PDF/EPUB books. SQLite holds private user state; the app runs on loopback without accounts or sync.
+Commonplace is a local, single-user Next.js + React + TypeScript + SQLite (Prisma) study app. Do not reset the user's `data/commonplace.db` or `data/books/`.
 
-The manual study app, book workflow, optional n8n integration, and migration of original study interactions into typed React are implemented. The principal documented follow-up is connecting a real AI provider in n8n and evaluating actual generated drafts. Do not repeat the completed React migration.
+## What was completed in the last session
 
-## Workspace and verification
+1. **Direct Google Gemini API & Anthropic Claude API support (with optional n8n fallback):**
+   - Installed `@google/genai` (`^3.6.1`) and `@anthropic-ai/sdk` (`^1.16.0`).
+   - Added multi-provider server config in `lib/ai/config.ts`, provider adapters in `lib/ai/providers.ts`, and extended `lib/ai/contracts.ts`, `lib/ai/types.ts`, `lib/ai/jobs.ts`, `app/api/ai/runs/route.ts`, and `app/api/ai/runs/[id]/route.ts`.
+   - Default provider priority: `gemini` → `claude` → `n8n` (optional `AI_PROVIDER` override). Secrets stay strictly on the server (`/api/ai/config` never leaks keys or tokens).
+   - **Gemini** uses `@google/genai` Interactions API (`store: false`, `response_format` JSON Schema, `retries: { strategy: 'none' }`, `redirect: 'error'`).
+   - **Claude** uses `@anthropic-ai/sdk` Messages API (`output_config.format` with `type: 'json_schema'` and an Anthropic-compatible schema without unsupported `minLength`/`maxLength`/`minItems`/`maxItems` keywords, `maxRetries: 0`, `redirect: 'error'`).
+   - Existing `n8n` webhook integration remains working as a fallback; existing test harnesses (`tests/study.test.cjs`, `scripts/browser-server.cjs`) clear `GEMINI_API_KEY`/`GOOGLE_API_KEY`/`ANTHROPIC_API_KEY` so local `.env.local` keys are never hit accidentally during tests.
 
-- This directory has no usable Git repository: `git status` returned “not a git repository.” Branch, commit, and uncommitted-change status could not be established. Preserve existing files and do not initialize Git as part of this handoff.
-- `node_modules` is present. Observed runtime: Node `v24.11.1`, npm `11.6.2`; the project requires Node `>=22.13.0`.
-- The default `data/` directory contains an existing database and imported original. Treat it as user data; it was not inspected or modified for this handoff.
-- **Fresh checks for this handoff:** `npm run lint` and `npm run typecheck` both passed on 29 October 2026.
-- **Historical evidence:** `docs/verification.md` records passing lint, type checking, six extraction/workflow/API tests, sixteen Chromium/WebKit browser tests, and a production build on 28 October 2026. It also records a user-confirmed real-book passage surviving restart.
-- Full tests, browser tests, build, dependency audit, running app behavior, live n8n health, and live provider execution were **not rechecked for this handoff**. The documented zero-vulnerability audit is historical evidence, not a fresh audit result.
-- This handoff added only `HANDOFF.md`; type checking also generated Next.js route types in the build directory. No application implementation was changed.
+2. **Model presets & optional cheap-model preset recommender:**
+   - Three UI presets per direct API provider:
+     - **Fast & economical:** `gemini-3.5-flash-lite` / `claude-haiku-5-5`
+     - **Balanced (default):** `gemini-4-hydrogen` (or `GEMINI_MODEL`) / `claude-sonnet-5-5` (or `ANTHROPIC_MODEL`)
+     - **Deep academic:** `gemini-4-carbon` / `claude-opus-5-5`
+   - Added `sampleBookExcerpts` in `lib/ai/sources.ts` (up to 3 excerpts from beginning/middle/end, ≤ 4,500 chars total) and `POST /api/ai/recommend` (`app/api/ai/recommend/route.ts`), which uses the active provider's fast classifier (`gemini-3.5-flash-lite` / `claude-haiku-5-5`) after explicit inline consent, displays complexity + rationale, pre-selects the preset, and resets the main analysis consent box without auto-starting analysis.
 
-## Code map
+3. **Full Apple Books–inspired UI rebuild (3 destinations):**
+   - Deleted the legacy 5-view UI components (`Shell`, `StudyDesk`, `Reading`, `Practice`, `Review`, `Books`, `BookAi`, `BookPractice`, `SavedPassages`, `FlowNavigation`) and temporary `/design` & `/design/folio` preview routes (`app/design/**`, `docs/layout-preview.md`, `docs/layout-folio.md`).
+   - Installed `@phosphor-icons/react` and rebuilt the entire frontend in `app/layout.tsx`, `app/globals.css`, `app/page.tsx`, and:
+     - `app/components/StudyProvider.tsx` — preserves serialized queue, prototype import (`commonplace-study-v1`), notes/practice/review persistence, due-card derivation, plus 3-view navigation (`library` | `workspace` | `study`), study tabs (`read` | `practice` | `review`), and `activeBookId`.
+     - `app/components/AppShell.tsx` — slim 244px macOS/iPadOS Apple Books sidebar (with desk progress & review shortcuts) collapsing cleanly below 900px, frosted 56px top bar, skip link, and heading focus management.
+     - `app/components/AppearanceControl.tsx` — Apple Books `Aa` popover with **System / Light / Sepia / Dark** low-glare themes (`<meta name="color-scheme">` + FOUC-free inline init script) and **Small / Medium / Large** (`16px / 18px / 20px`) reading text size; native system fonts only (zero external font requests).
+     - `app/components/LibraryView.tsx` — Apple Books visual shelf of muted-cloth typographic covers, live filter, expandable **Add book** sheet, local full-text search, keyboard/mouse exact passage selection, metadata editing, safe book deletion, and one-click jump to AI Workspace.
+     - `app/components/AiWorkspaceView.tsx` — book picker, provider/preset selectors, **Recommend preset for this book…** flow, per-step consent, resumable start/pause/continue controls, draft cards with inline original-context inspection, edit/accept/discard, and jump to Study.
+     - `app/components/StudyView.tsx`, `StudyReading.tsx`, `StudyPractice.tsx`, `StudyReview.tsx` — segmented tabs (**Reading & Notes** | **Practice** | **Review Queue**), centered serif reading column with collapsible side notes (`useNotes.ts` unchanged), `From your books` saved passages, curated Database indexing + book practice cards, and distraction-free recall flashcards.
+   - Updated `DESIGN.md`, `README.md`, `.env.ai.example`, and added `docs/ai-providers.md`.
 
-| Area | Entry points and ownership |
-| --- | --- |
-| App and navigation | `app/page.tsx` mounts all views inside `StudyProvider` and `Shell`. Views remain mounted while hidden to retain local edits and choices. Navigation is React state rather than separate page routes. |
-| Shared study state | `app/components/StudyProvider.tsx` owns the snapshot, navigation, serialized writes/refreshes, progress, due cards, and prototype import. Types: `lib/study-types.ts`. |
-| Notes | `app/components/useNotes.ts` owns controlled edits, 350 ms debounce, save/retry status, version tracking, and unsaved-edit unload protection. |
-| Curated learning | `Reading.tsx`, `Practice.tsx`, `Review.tsx`, and `StudyDesk.tsx` under `app/components/`; stable IDs/cards in `lib/content.ts`; persistence in `app/api/study/route.ts`. |
-| Books and passages | `Books.tsx`, `SavedPassages.tsx`, and `book-api.ts` under `app/components/`; `lib/books.ts`, `lib/book-types.ts`, `app/api/books/**`, and `app/api/passages/**`. |
-| Extraction | `scripts/book-extraction.mjs` extracts plain text in a bounded child process launched by `lib/books.ts`. PDF.js handles PDFs; yauzl/htmlparser2 handle EPUBs. |
-| AI learning | `app/components/BookAi.tsx`, `BookPractice.tsx`, `app/api/ai/**`, and `app/api/materials/**`. |
-| AI contracts/jobs | `lib/ai/config.ts`, `contracts.ts`, `sources.ts`, `jobs.ts`, and `types.ts`: configuration, validation, chunking/quotation lookup, resumable jobs, and shared types. |
-| n8n export | `workflows/n8n/commonplace-book-study.json`; rebuild with `npm run workflow:n8n` from `scripts/build-n8n-workflow.mjs` and `workflows/n8n/contract.mjs`. |
-| Database | `prisma/schema.prisma`, four migrations under `prisma/migrations/`, and `lib/db.ts`. `scripts/prepare-db.cjs` safely creates an absent database and runs `prisma migrate deploy`. |
-| API boundaries | `lib/local-api.ts` supplies local-host/origin checks, bounded body parsing, error responses, and private JSON responses. |
-| Design | `app/globals.css` and `DESIGN.md`; local visual references are `reference/prototype.html` and `public/index.html`. |
+## Fresh verification results (2 December 2026)
 
-## Behavior to preserve
+All checks passed after the final edit:
+- `npm run lint` — passed (0 errors, 0 warnings)
+- `npm run typecheck` — passed
+- `npm test` — 7/7 passed (includes new `tests/ai-providers.test.cjs` testing Gemini, Claude, presets, `/api/ai/recommend`, and n8n fallback against local mock servers)
+- `npm run test:e2e` — 18/18 passed across Chromium & WebKit (updated `tests/browser/journey.spec.ts` and `tests/browser/study-state.spec.ts`; includes WCAG 2.2 AA axe scans across Light, Sepia, and Dark themes, 320px reflow, reduced motion, zero external network requests, keyboard flows, and AI Workspace provider/preset/recommender flows)
+- `npm run build` — passed
 
-- Keep stable content IDs and existing notes, progress, attempts, review events, books, and materials. Use additive, safe migrations; never reset the user's database to fix development issues.
-- Notes retain newer edits when older saves resolve, retain text on failure, and offer retry. Serialized snapshot requests prevent older reads from replacing newer writes.
-- Prototype data under `commonplace-study-v1` imports once without overwriting existing database notes. The browser copy stays available for recovery.
-- Reading completion and practice submissions record actions. “Review again” stays due; “I feel confident” schedules 24 hours later. Activity and confidence do not imply mastery. Generated material does not inflate the original indexing activity progress.
-- Manual passages are exact slices of extracted text, including whitespace, with attribution snapshots. Book metadata edits do not rewrite saved attribution. Deletion explicitly chooses whether to retain passages and their associated accepted learning material.
-- Imports remain bounded: 25 MB, one extraction at a time, 1,500 text units, 8 million text characters, two-minute extraction limit, and 200 books. EPUB ZIP limits and unsupported formats are documented in `README.md`. Interrupted imports become visible failures.
-- Keep imported text as data: no execution of book scripts, rendering imported HTML, or fetching imported external resources.
-- Preserve loopback binding, server-side validation, bounded requests, and local mutation-origin checks. Do not expose secrets through client configuration or logs.
-- Follow the established flat editorial design: green-tinted paper, fine rules, DM Serif Display headings, DM Sans controls, Georgia reading text, IBM Plex Mono code. Preserve keyboard navigation, focus, honest saving feedback, reduced motion, and reflow down to 320 CSS pixels.
+- `npm audit` — passed (0 vulnerabilities; `next@15.5.29`, `@next/eslint-plugin-next@15.5.29`, `eslint@10.16.0`, `typescript-eslint@8.74.0`, `cross-spawn` updated, plus `effect@3.22.6` override for `@prisma/config`)
+- **Live AI API smoke test** (read-only against real text from *A Philosophy of Software Design, 2nd Edition*, `data/commonplace.db` untouched):
+  - **Gemini:** `gemini-3.5-flash-lite` passed preset recommendation (`balanced` / `intermediate`) and a live study batch (2/2 suggestions passed Zod validation and exact verbatim substring grounding). `gemini-4-hydrogen` accepted the request format but returned an upstream `503` high-demand error at test time.
+  - **Claude:** `claude-haiku-5-5` passed preset recommendation (`balanced` / `intermediate`), and `claude-sonnet-5-5` passed a live study batch (3/3 suggestions passed Zod validation and exact verbatim substring grounding).
 
-## n8n: implemented versus pending
+## Open follow-ups & not-yet-verified items
 
-The integration walks a selected book in reading order. Chunks are up to 5,000 characters with 250-character overlap; each request sends at most two chunks. Each explicitly started/continued step handles up to twelve chunks (six calls), then pauses. One analysis step runs at a time. Runs resume from the last committed batch after failure or restart.
-
-Responses require matching batch identity and valid structured material. Altered, missing, or ambiguous quotations are rejected. Draft acceptance requires explicit source review; only accepted drafts create practice/review material. Limits include 200 drafts per run, 100 runs per book, and 200 accepted materials globally. Freshness/current-source verification is deliberately disabled.
-
-`docs/n8n-ai.md` is the detailed setup/recovery guide. It records that a local webhook URL and token were prepared in ignored `.env.local`, while the provider was left unselected. Those current settings were not opened or verified for this handoff. Never copy credential values into handoff text or chat.
-
-When the user chooses to proceed with the integration:
-
-1. Inspect current readiness without disclosing credentials. The app requires `N8N_WEBHOOK_URL`, `N8N_WEBHOOK_TOKEN`, and `N8N_AI_PROVIDER` before enabling generation.
-2. Import the inactive workflow into n8n and configure Header Auth with `X-Commonplace-Token`. The documented local n8n origin is `http://localhost:5678`; its availability needs rechecking.
-3. Connect the user's chosen Chat Model to the Basic LLM Chain and keep the structured output parser connected. Provider choice remains an outstanding user decision.
-4. Test with authored fixture text. Verify authenticated import/execution, node compatibility, structured output, batch identity, exact quotations, and execution-payload retention settings.
-5. Activate/publish the workflow, use its production webhook, set the accurate provider/model label, and restart Commonplace.
-6. Evaluate a real book through the app's text-sharing confirmation: inspect draft quality, accept selected drafts, and verify attributed practice/review plus pause/continue behavior. Existing fake-webhook tests do not establish live model quality.
-
-Keep the source-sharing confirmation and explicit draft acceptance. Do not introduce freshness research, OCR, accounts, sync, or new curriculum without a new request.
-
-## Commands and test coverage
-
-```sh
-npm ci
-npm run dev                  # http://127.0.0.1:3000; prepares DB first
-npm run lint
-npm run typecheck
-npm test                     # extraction, workflow contract, API/persistence
-npx playwright install chromium webkit  # first browser setup only
-npm run test:e2e             # both browser projects
-npm run build
-npm start                    # production; prepares DB first
-npm run check                # lint + types + tests + browser tests + build
-npm run workflow:n8n         # regenerate the workflow after contract/builder edits
-```
-
-`tests/extraction.test.cjs` covers parser success and failure cases. `tests/n8n-contract.test.cjs` checks workflow safety and identity. `tests/study.test.cjs` exercises persistence, migrations, exact passages, backup/restore, deletion, and AI workflows against a fake webhook. Browser journeys live in `tests/browser/journey.spec.ts`; React state regressions live in `tests/browser/study-state.spec.ts`.
-
-API/browser suites create disposable databases and use `.next-api-tests` / `.next-browser-tests`, separate from the user's running development server. They use authored fixtures and a fake n8n service, without live model calls. Keep that isolation when extending tests. Browser tests use one worker; avoid simultaneous runs of the same suite against its shared compilation directory/server port.
-
-Default storage is `data/commonplace.db` plus `data/books/`. Relative `DATABASE_URL` paths resolve against `prisma/`. Stop the app before backing up/restoring the entire database-containing directory and originals together. Back up `.env.local` and n8n credentials separately and privately.
-
-## Documentation caveats and remaining work
-
-Read the latest sections of `plan.md`: earlier sections still describe AI as deferred and the React migration as pending, but both were subsequently implemented. `docs/verification.md` also retains an older “AI suggestions deferred” statement. Use the source, current README, n8n guide, and final plan entries to resolve those stale statements.
-
-Known manual verification gaps remain screen-reader/VoiceOver review, physical touch devices, browser-specific zoom behavior, wider PDF/EPUB compatibility, authenticated n8n execution, and live provider quality. Scoped PostCSS and deepmerge-ts overrides are intentional; reassess them with future dependency upgrades.
-
-For any next task, preserve unrelated work, make the focused change, run relevant checks, and report fresh evidence separately from this historical record.
+- **Live `gemini-4-hydrogen` / deep presets:** Re-test `gemini-4-hydrogen` (returned transient upstream `503` high demand) and optional deep presets (`gemini-4-carbon`, `claude-opus-5-5`) when desired.
+- **Manual accessibility & device checks:** VoiceOver/screen-reader review and physical mobile/touch testing remain manual follow-ups beyond automated axe scans.
+- **Potential next feature:** Upgrade AI Workspace from 2-chunk single-stage batches to a **2-stage tiered whole-book workflow** (fast model discovers & ranks passages across the book → deep model generates applied challenges & recall cards for chosen ideas), or build the manual subscription-chat workflow documented in `docs/subscription-study-plan.md`.

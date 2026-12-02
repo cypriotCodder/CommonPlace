@@ -26,10 +26,11 @@
   "include": [
     "**/*.ts",
     "**/*.tsx",
+    ".next-api-tests/types/**/*.ts",
     ".next-browser-tests/types/**/*.ts",
     ".next/types/**/*.ts",
     "next-env.d.ts",
-    ".next-api-tests/types/**/*.ts"
+    ".next-ai-provider-tests/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

@@ -10,15 +10,19 @@ Use Node.js **22.13 or newer** and npm. Run `npm install`, then `npm run dev`, a
 
 Tests use authored small PDF/EPUB fixtures, temporary databases, and separate local servers and compilation directories. They do not write to your study database. Browser coverage includes keyboard actions, save-error recovery, exact passage persistence, automated accessibility scans, reduced motion, and layouts down to 320 CSS pixels. See [the verification record](docs/verification.md) for evidence and testing limits.
 
-## Layout preview
+## Interface and reading comfort
 
-With the app running normally, try **Library → AI Workspace → Study** in [A / Desk](http://127.0.0.1:3000/design) or [B / Folio](http://127.0.0.1:3000/design/folio). Each preview links to the other. Desk uses a navigation rail and compact rows; Folio uses a top masthead, book shelf, and centered study page. See the [Folio guide](docs/layout-folio.md) for its composition and tradeoffs. The current application remains at `/`.
+Commonplace uses a three-destination layout inspired by Apple Books:
 
-The preview uses authored sample books and ideas. Search, filters, book selection, sample JSON validation and acceptance, applied challenges, recall, and per-idea notes work in browser memory; reloading clears changes. Upload controls simulate the layout, and exports contain only sample text. The preview does not access your library or implement the planned whole-book subscription-chat exchange or Apple Books integration. See [the layout preview guide](docs/layout-preview.md) for the walkthrough and limits.
+- **Library:** Visual book shelf for importing text-based PDFs/EPUBs, filtering books, searching extracted text, saving exact passages with attribution, and managing book metadata or deletion.
+- **AI Workspace:** Select a ready book, configure your AI provider and model preset (or run the optional cheap-model preset recommender), confirm per-step sharing, and review/edit/accept source-grounded study drafts.
+- **Study:** Calm segmented tabs for **Reading & Notes** (with collapsible side notes), **Practice** (curated indexing + accepted book challenges), and **Review Queue**.
+
+Use the **`Aa`** button in the top bar to switch between **System**, **Light**, **Sepia**, and **Dark** themes and **Small / Medium / Large** reading text sizes. All fonts use local system typography with zero external font requests.
 
 ## Books and passages
 
-Open **Books** to import a text-based PDF or EPUB of up to **25 MB**. You may enter a title and author or use available embedded metadata, then correct the details after extraction. Import progress and failures appear in the library. Keep the local server running until extraction finishes; interrupted imports are marked failed on the next library load, and can be deleted and re-imported. Identical files are detected rather than stored twice.
+Open **Library** to import a text-based PDF or EPUB of up to **25 MB**. You may enter a title and author or use available embedded metadata, then correct the details after extraction. Import progress and failures appear in the library. Keep the local server running until extraction finishes; interrupted imports are marked failed on the next library load, and can be deleted and re-imported. Identical files are detected rather than stored twice.
 
 Choose a ready book, search for a word or phrase (2–200 characters), and inspect a matching section. Select text in the source field using a mouse, touch selection, or Shift and the arrow keys; choose **Use selected passage**. Review the exact quotation and source details, then save it to **Understanding indexes**. Saved passages appear under **From your books** in Reading, where you can also edit their attribution. Changing a book's metadata does not rewrite attribution already saved with a passage.
 
@@ -26,7 +30,7 @@ A saved quotation is an exact slice of the displayed extracted text, including w
 
 Extraction runs in a separate process with a two-minute limit. A book is limited to 1,500 text units and 8 million extracted characters. Large sections are split into labeled parts. EPUBs are also limited to 5,000 ZIP entries, 100 MB expanded size, and 10 MB per content file. One book imports at a time, the library supports up to 200 books, and search shows up to 20 matching sections per query. Text search uses SQLite's ASCII case folding; non-ASCII case variants may need an exact-case search.
 
-Scans/OCR, DRM-protected or password-protected books, image-only books, and non-HTML EPUB content are unsupported. Extraction does not execute imported scripts, render imported HTML, or fetch external resources. Import, search, notes, and manual study stay local; app fonts may load from Google Fonts. Optional AI analysis explicitly sends selected-book text and attribution to your configured n8n instance and its AI provider. It is disabled until a provider is selected and starts only after your confirmation for that analysis step.
+Scans/OCR, DRM-protected or password-protected books, image-only books, and non-HTML EPUB content are unsupported. Extraction does not execute imported scripts, render imported HTML, or fetch external resources. Import, search, notes, and manual study stay completely local with system fonts and zero external network requests. Optional AI analysis explicitly sends selected-book text and attribution to your configured AI provider (Google Gemini API, Anthropic Claude API, or an optional local n8n webhook). It is disabled until a provider is configured and starts only after your confirmation for that analysis step.
 
 In **Book details and deletion**, deleting a book removes its original file and extracted text. Choose whether to retain its saved quotations and attribution or remove those too. Retained passages remain readable without the original book context. Failed imports retain the original locally until you delete the entry.
 
@@ -42,7 +46,7 @@ Notes, reading completion, practice attempts, and review events persist in SQLit
 
 On first use in the same browser and origin, prototype data under `commonplace-study-v1` is imported once. Existing database notes are never overwritten by the import; completion flags are combined, and previously confident cards are scheduled for 24 hours later. The browser copy is retained. If import fails, the app shows an error and leaves that copy untouched. If both stores contain different notes, the browser copy remains available under that key for manual recovery.
 
-The original visual reference is `reference/prototype.html`; `public/index.html` is the original working copy. All application views now use typed React state and event handlers. A shared study provider owns navigation, serialized persistence, progress, and the review queue; notes retain their local edits while saves are pending or fail. The prototype HTML files remain reference artifacts. See `plan.md` for the implementation assessment and future maintenance, and [the stage 4 verification record](docs/verification.md) for release checks and known limitations. The current npm audit reports zero vulnerabilities; targeted PostCSS and deepmerge-ts overrides are documented there.
+The original visual reference is `reference/prototype.html`; `public/index.html` is the original working copy. All application views now use typed React state and event handlers. A shared study provider owns navigation, serialized persistence, progress, and the review queue; notes retain their local edits while saves are pending or fail. The prototype HTML files remain reference artifacts. See `plan.md` for the implementation assessment and future maintenance, and [the stage 4 verification record](docs/verification.md) for release checks and known limitations. The current npm audit reports zero vulnerabilities; targeted PostCSS, deepmerge-ts, and effect overrides are documented there.
 
 
 ## Keyboard use
@@ -50,8 +54,8 @@ The original visual reference is `reference/prototype.html`; `public/index.html`
 Use the skip link to reach study content. The main navigation and action buttons support keyboard activation, practice choices support arrow keys, and the notes and source-text fields are labeled. In the source field, Shift and the arrow keys extend a selection; Tab moves to **Use selected passage**. On macOS WebKit/Safari, Option-Tab may be needed to include buttons when full keyboard navigation is not enabled in your system/browser settings.
 
 
-## Optional n8n book learning
+## Optional AI book learning (Gemini, Claude, or n8n)
 
-Books now includes a whole-book learning workflow: find valuable passages, inspect/edit AI drafts, and accept practice questions and review cards. Accepted material appears in **Practice → Practice from your books** and in the shared Review queue with its quotation and attribution.
+**AI Workspace** includes a whole-book learning workflow: find valuable passages, inspect/edit AI drafts, and accept practice questions and review cards. Accepted material appears in **Practice → Practice from your books** and in the shared Review queue with its quotation and attribution.
 
-The local n8n URL is `http://localhost:5678`. The importable workflow is `workflows/n8n/commonplace-book-study.json`. No provider is preselected; generation remains disabled until a model is connected in n8n and the server's provider label is configured. Freshness/up-to-date checks are off. See [the n8n setup guide](docs/n8n-ai.md) for activation, bounded text sharing, credentials, progress, and recovery. Keep `.env.local` private and out of version control.
+Configure **Google Gemini** (`GEMINI_API_KEY`), **Anthropic Claude** (`ANTHROPIC_API_KEY`), or both in ignored `.env.local` (see [.env.ai.example](.env.ai.example) and [the direct AI provider guide](docs/ai-providers.md)). When multiple providers are configured, you can switch between them per analysis step in **AI Workspace**. Direct API providers take priority over the optional local n8n fallback (`http://localhost:5678`, importable workflow in `workflows/n8n/commonplace-book-study.json`; see [the n8n setup guide](docs/n8n-ai.md)). Generation remains disabled until a provider is configured, freshness/up-to-date checks are off, and `.env.local` stays private and out of version control.

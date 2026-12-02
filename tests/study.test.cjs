@@ -22,7 +22,7 @@ test('study data, book imports, exact passages, backup/restore and deletion pers
   const dir = mkdtempSync(join(tmpdir(), 'commonplace-test-'));
   const dbPath = join(dir, 'test.db');
   const n8n = await startN8nFixture();
-  const env = { ...process.env, N8N_WEBHOOK_URL: n8n.url, N8N_WEBHOOK_TOKEN: n8n.token, N8N_AI_PROVIDER: 'Fixture model; no AI service', DATABASE_URL: `file:${dbPath}`, NEXT_TELEMETRY_DISABLED: '1', COMMONPLACE_DIST_DIR: '.next-api-tests' };
+  const env = { ...process.env, GEMINI_API_KEY: '', GOOGLE_API_KEY: '', ANTHROPIC_API_KEY: '', AI_PROVIDER: 'n8n', N8N_WEBHOOK_URL: n8n.url, N8N_WEBHOOK_TOKEN: n8n.token, N8N_AI_PROVIDER: 'Fixture model; no AI service', DATABASE_URL: `file:${dbPath}`, NEXT_TELEMETRY_DISABLED: '1', COMMONPLACE_DIST_DIR: '.next-api-tests' };
   const migrate = spawnSync(process.execPath, [join(__dirname, '../scripts/prepare-db.cjs')], { env, encoding: 'utf8' });
   assert.equal(migrate.status, 0, migrate.stderr);
   const port = await freePort();

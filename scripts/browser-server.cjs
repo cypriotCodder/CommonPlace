@@ -7,6 +7,7 @@ async function main() {
   const directory = mkdtempSync(join(tmpdir(), 'commonplace-browser-'));
   const n8n = await startN8nFixture();
   const env = { ...process.env, DATABASE_URL: `file:${join(directory, 'test.db')}`, COMMONPLACE_DIST_DIR: '.next-browser-tests', NEXT_TELEMETRY_DISABLED: '1',
+    GEMINI_API_KEY: '', GOOGLE_API_KEY: '', ANTHROPIC_API_KEY: '', AI_PROVIDER: 'n8n',
     N8N_WEBHOOK_URL: n8n.url, N8N_WEBHOOK_TOKEN: n8n.token, N8N_AI_PROVIDER: 'Local test fixture (no AI service)' };
   const preparation = spawnSync(process.execPath, [join(__dirname, 'prepare-db.cjs')], { env, stdio: 'inherit' });
   if (preparation.status !== 0) { await n8n.close(); rmSync(directory, { recursive: true, force: true }); process.exit(preparation.status || 1); }

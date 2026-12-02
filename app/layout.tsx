@@ -1,15 +1,16 @@
 import type { Metadata } from 'next';
 import './globals.css';
 
-export const metadata: Metadata = { title: 'Commonplace | Study desk' };
+export const metadata: Metadata = { title: 'Commonplace | Study' };
+
+const appearanceInitScript = `(function(){try{var raw=localStorage.getItem('commonplace-appearance');if(!raw)return;var s=JSON.parse(raw);var root=document.documentElement;var meta=document.querySelector('meta[name="color-scheme"]');if(s&&typeof s.theme==='string'&&['light','sepia','dark'].includes(s.theme)){root.dataset.theme=s.theme;if(meta)meta.content=s.theme==='dark'?'dark':'light';}if(s&&typeof s.textSize==='string'&&['sm','md','lg'].includes(s.textSize)){root.dataset.textSize=s.textSize;}}catch(e){}})();`;
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display:ital@0;1&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+        <meta name="color-scheme" content="light dark" />
+        <script dangerouslySetInnerHTML={{ __html: appearanceInitScript }} />
       </head>
       <body>{children}</body>
     </html>

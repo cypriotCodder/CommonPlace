@@ -30,7 +30,7 @@ Tests create disposable SQLite databases and originals directories under the sys
 
 ## Release fixes
 
-- Scoped npm overrides select PostCSS **8.5.32** for Next.js and deepmerge-ts **8.0.2** for Prisma configuration. The registry audit reports **zero vulnerabilities** after these changes. Prisma generation, migrations, data regressions, and the Next build are verified with the overrides. Review these overrides when updating the owning packages; do not remove them without rechecking the audit.
+- Scoped npm overrides select PostCSS **8.5.32** for Next.js and deepmerge-ts **8.0.2** and effect **3.22.6** for Prisma configuration. The registry audit reports **zero vulnerabilities** after these changes. Prisma generation, migrations, data regressions, and the Next build are verified with the overrides. Review these overrides when updating the owning packages; do not remove them without rechecking the audit.
 - Navigation updates the page title and current destination and focuses the new heading. A skip link leads to the main content. Practice radios use one Tab stop with arrow-key selection, and choices are locked while an attempt saves. Review and saved-passage actions retain useful focus.
 - Muted labels were darkened to pass text contrast checks. Mobile grid sizing was corrected so the navigation can scroll independently without making the whole page wider than the viewport. Existing reduced-motion styling is verified.
 - Study JSON requests now use the same bounded stream reader and local-origin checks as the book APIs. Review progress is grouped in SQLite rather than loading an unbounded history into application memory. Once a prototype import is recorded, stale browser data is no longer reparsed on each reload.

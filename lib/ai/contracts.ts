@@ -30,5 +30,15 @@ export interface GenerationBatch {
   book: { title: string; author: string };
   chunks: SourceChunk[];
 }
+export const aiProviderIdSchema = z.enum(['gemini', 'claude', 'n8n']);
+export type AiProviderId = z.infer<typeof aiProviderIdSchema>;
+export const aiPresetIdSchema = z.enum(['fast', 'balanced', 'deep']);
+export type AiPresetId = z.infer<typeof aiPresetIdSchema>;
+export const presetRecommendationSchema = z.object({
+  preset: aiPresetIdSchema,
+  complexity: z.enum(['introductory', 'intermediate', 'dense_academic']),
+  reason: z.string().trim().min(1).max(600),
+}).strict();
+export type PresetRecommendationResult = z.infer<typeof presetRecommendationSchema>;
 export const approvalSchema = z.object({ material: materialSchema, reviewed: z.literal(true), verifiedSource: z.string().url().max(2000).optional() }).strict();
 export const generationLimits = { segmentChunks: 12, chunkChars: 5000, overlap: 250, batchChunks: 2, drafts: 200, approved: 200, runsPerBook: 100 } as const;
