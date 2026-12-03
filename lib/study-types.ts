@@ -10,6 +10,7 @@ export interface StudyCard {
   dueAt: number | null;
   confident: boolean;
   source: null | {
+    bookId?: string | null;
     title: string;
     author: string;
     location: string;
@@ -24,6 +25,7 @@ export interface StudyCard {
 export interface StudySnapshot {
   prototypeImported: boolean;
   notes: string;
+  bookNotes?: Record<string, string>;
   read: boolean;
   practice: boolean;
   cards: StudyCard[];
@@ -32,6 +34,7 @@ export interface StudySnapshot {
 export type StudyAction =
   | { type: 'import'; data: unknown }
   | { type: 'notes'; notes: string }
+  | { type: 'book-notes'; bookId: string; notes: string }
   | { type: 'read' }
   | { type: 'practice'; choice: PracticeChoice }
   | { type: 'review'; cardId: string; outcome: ReviewOutcome };

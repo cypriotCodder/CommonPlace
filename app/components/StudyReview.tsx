@@ -1,17 +1,34 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRightIcon, CheckIcon } from '@phosphor-icons/react';
 import type { ReviewOutcome } from '../../lib/study-types';
 import { useStudy } from './StudyProvider';
 
 export function StudyReview() {
-  const { data, view, studyTab, navigate, dueCards, act } = useStudy();
+  const {
+    data,
+    view,
+    studyTab,
+    booksMode,
+    matchesStudyScope,
+    selectAllBooks,
+    openBookReader,
+    navigate,
+    dueCards,
+    scopedDueCards,
+    act,
+  } = useStudy();
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [revealedId, setRevealedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const card = dueCards.find(item => item.id === currentId) ?? dueCards[0] ?? null;
+  const scopedAllCards = useMemo(
+    () => data.cards.filter(card => matchesStudyScope(card.source?.bookId ?? null, card.kind)),
+    [data.cards, matchesStudyScope],
+  );
+
+  const card = scopedDueCards.find(item => item.id === currentId) ?? scopedDueCards[0] ?? null;
   const revealed = !!card && revealedId === card.id;
 
   const revealRef = useRef<HTMLButtonElement>(null);
@@ -31,9 +48,9 @@ export function StudyReview() {
     if (!card || busy) return;
     setBusy(true);
     if (await act({ type: 'review', cardId: card.id, outcome })) {
-      if (outcome === 'again') {
-        const nextIndex = (dueCards.findIndex(item => item.id === card.id) + 1) % dueCards.length;
-        setCurrentId(dueCards[nextIndex].id);
+      if (outcome === 'again' && scopedDueCards.length > 0) {
+        const nextIndex = (scopedDueCards.findIndex(item => item.id === card.id) + 1) % scopedDueCards.length;
+        setCurrentId(scopedDueCards[nextIndex].id);
       }
       setRevealedId(null);
       focusTarget.current = 'next';
@@ -41,14 +58,25 @@ export function StudyReview() {
     setBusy(false);
   }
 
+  const otherDueCount = dueCards.length - scopedDueCards.length;
+
   return (
     <div className="focus-column" id="review-content">
       {!card ? (
         <div className="flash-card empty-state">
-          <span className="pill-tag accent">All caught up</span>
-          <h2>Your review queue is clear.</h2>
-          <p>Cards marked confident return after one day. Revisit Reading or add more material from your books anytime.</p>
+          <span className="pill-tag accent">{otherDueCount > 0 ? 'Selection clear' : 'All caught up'}</span>
+          <h2>{otherDueCount > 0 ? 'No due cards in this selection.' : 'Your review queue is clear.'}</h2>
+          <p>
+            {otherDueCount > 0
+              ? `You still have ${otherDueCount} due ${otherDueCount === 1 ? 'card' : 'cards'} in other books or sources.`
+              : 'Cards marked confident return after one day. Revisit Reading or add more material from your books anytime.'}
+          </p>
           <div className="actions">
+            {otherDueCount > 0 && booksMode === 'custom' && (
+              <button type="button" className="btn" onClick={selectAllBooks}>
+                Study all books ({dueCards.length} due)
+              </button>
+            )}
             <button type="button" className="btn btn-secondary" ref={returnRef} onClick={() => navigate('study', 'read')}>
               Back to reading
             </button>
@@ -61,20 +89,39 @@ export function StudyReview() {
         <div className="flash-card">
           <div>
             <div className="flash-meta">
-              <span>Card {data.cards.findIndex(item => item.id === card.id) + 1} of {data.cards.length}</span>
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() => navigate(card.source ? 'library' : 'study', card.source ? undefined : 'read')}
-              >
-                {card.source ? 'View in Library' : 'Back to reading'}
-              </button>
+              <span>
+                Card {scopedAllCards.findIndex(item => item.id === card.id) + 1} of {scopedAllCards.length}
+                {otherDueCount > 0 ? ` · ${scopedDueCards.length} due here` : ''}
+              </span>
+              <div className="actions" style={{ gap: 12 }}>
+                {card.source?.bookId && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => openBookReader(card.source!.bookId!)}
+                  >
+                    Open in Reading
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => navigate(card.source ? 'library' : 'study', card.source ? undefined : 'read')}
+                >
+                  {card.source ? 'View in Library' : 'Back to reading'}
+                </button>
+              </div>
             </div>
 
-            {card.source && (
-              <p className="field-hint" style={{ marginTop: 12 }}>
-                From your books · {card.source.topic}
-              </p>
+            {card.source ? (
+              <div className="actions" style={{ marginTop: 12 }}>
+                <span className="pill-tag accent">{card.source.title}</span>
+                <span className="field-hint" style={{ margin: 0 }}>{card.source.topic}</span>
+              </div>
+            ) : (
+              <div className="actions" style={{ marginTop: 12 }}>
+                <span className="pill-tag">Starter · Database indexing</span>
+              </div>
             )}
 
             <h2 className="flash-question">{card.q}</h2>
@@ -98,7 +145,8 @@ export function StudyReview() {
 
           <div className="flash-footer">
             <span className="field-hint" style={{ margin: 0 }}>
-              {dueCards.length} {dueCards.length === 1 ? 'card' : 'cards'} ready · Confidence is self-reported, not mastery.
+              {scopedDueCards.length} {scopedDueCards.length === 1 ? 'card' : 'cards'} ready
+              {otherDueCount > 0 ? ` (${dueCards.length} total)` : ''} · Confidence is self-reported, not mastery.
             </span>
             {revealed ? (
               <div className="actions">

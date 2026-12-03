@@ -33,6 +33,7 @@ test('prototype data imports once and its browser copy stays available', async (
   const imported: StudyAction[] = [];
   const legacy = { notes: 'A prototype note', read: true, confident: [0] };
   await page.addInitScript(value => localStorage.setItem('commonplace-study-v1', JSON.stringify(value)), legacy);
+  await page.route('**/api/books', route => route.fulfill({ json: [] }));
   await page.route('**/api/study', async route => {
     if (route.request().method() === 'POST') {
       const action = route.request().postDataJSON() as StudyAction;
@@ -64,6 +65,7 @@ test('late note saves preserve newer edits, navigation state, and unload protect
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   const writes: string[] = [];
+  await page.route('**/api/books', route => route.fulfill({ json: [] }));
   await page.route('**/api/study', async route => {
     const action = route.request().postDataJSON() as StudyAction | null;
     if (action?.type === 'notes') {
@@ -98,6 +100,7 @@ test('failed practice and review saves can retry without advancing', async ({ pa
   const state = snapshot();
   let failPractice = true;
   let failReview = true;
+  await page.route('**/api/books', route => route.fulfill({ json: [] }));
   await page.route('**/api/study', async route => {
     const action = route.request().postDataJSON() as StudyAction | null;
     if (action?.type === 'practice') {
@@ -393,6 +396,339 @@ test('AI Workspace 2-stage tiered workflow curates discoveries, recommends Stage
   // Verify WCAG 2.2 AA accessibility and 320px narrow reflow with discoveries & drafts rendered
   const axeResult = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
   expect(axeResult.violations).toEqual([]);
+  await page.setViewportSize({ width: 320, height: 900 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+});
+
+test('Study tab scopes to 1, 2, or all books across digest, chapter reader, per-book notes, practice, and review', async ({ page }) => {
+  const bookA = '11111111-1111-4111-8111-111111111111';
+  const bookB = '22222222-2222-4222-8222-222222222222';
+  const bookC = '33333333-3333-4333-8333-333333333333';
+  const bookNoteWrites: { bookId: string; notes: string }[] = [];
+
+  const state: StudySnapshot = {
+    prototypeImported: true,
+    notes: 'Starter indexing note',
+    bookNotes: {
+      [bookA]: 'Initial note on Philosophy',
+      [bookB]: 'Initial note on Vibe Coding',
+    },
+    read: false,
+    practice: false,
+    cards: [
+      ...cards.map(card => ({ ...card, kind: 'curated' as const, source: null, due: true, dueAt: null, confident: false })),
+      {
+        id: 'book-review:matA',
+        q: 'What makes a software module deep?',
+        a: 'A simple interface hiding rich functionality.',
+        kind: 'book',
+        due: true,
+        dueAt: null,
+        confident: false,
+        source: {
+          bookId: bookA,
+          title: 'Philosophy of Software Design',
+          author: 'John Ousterhout',
+          location: 'Chapter 4',
+          quote: 'The best modules are deep: they have a simple interface yet provide powerful functionality.',
+          topic: 'Deep modules',
+          freshnessNote: 'Freshness not checked.',
+          verifiedSource: null,
+          checkedAt: null,
+        },
+      },
+      {
+        id: 'book-review:matB',
+        q: 'Why keep tight verification loops when vibe coding?',
+        a: 'Fast checks catch drift before complexity compounds.',
+        kind: 'book',
+        due: true,
+        dueAt: null,
+        confident: false,
+        source: {
+          bookId: bookB,
+          title: 'Vibe Coding',
+          author: 'Gene Kim',
+          location: 'Chapter 2',
+          quote: 'Tight verification loops keep generated code grounded in real behavior.',
+          topic: 'Verification loops',
+          freshnessNote: 'Freshness not checked.',
+          verifiedSource: null,
+          checkedAt: null,
+        },
+      },
+    ],
+  };
+
+  const allPassages = [
+    {
+      id: 'cpass000000000001',
+      bookId: bookA,
+      unitId: 'uA1',
+      title: 'Philosophy of Software Design',
+      author: 'John Ousterhout',
+      location: 'Chapter 4',
+      quote: 'Complexity is anything related to the structure of a software system that makes it hard to understand.',
+    },
+    {
+      id: 'cpass000000000002',
+      bookId: bookB,
+      unitId: 'uB1',
+      title: 'Vibe Coding',
+      author: 'Gene Kim',
+      location: 'Chapter 2',
+      quote: 'Small, reversible steps make AI-assisted changes easy to inspect.',
+    },
+  ];
+
+  const allMaterials = [
+    {
+      id: 'matA',
+      title: 'Deep modules',
+      topic: 'Architecture',
+      timeSensitive: false,
+      freshnessNote: 'Freshness not checked.',
+      verifiedSource: null,
+      checkedAt: null,
+      question: 'What makes a software module deep?',
+      answer: 'A simple interface hiding rich functionality.',
+      prompt: 'Which API design creates a deeper module?',
+      choices: [
+        { id: 'a', text: 'Expose one cohesive method that handles common defaults.' },
+        { id: 'b', text: 'Split one operation across five shallow pass-through wrappers.' },
+      ],
+      passage: {
+        id: 'cpassmat000000001',
+        bookId: bookA,
+        title: 'Philosophy of Software Design',
+        author: 'John Ousterhout',
+        location: 'Chapter 4',
+        quote: 'The best modules are deep: they have a simple interface yet provide powerful functionality.',
+      },
+    },
+    {
+      id: 'matB',
+      title: 'Verification loops',
+      topic: 'Workflow',
+      timeSensitive: false,
+      freshnessNote: 'Freshness not checked.',
+      verifiedSource: null,
+      checkedAt: null,
+      question: 'Why keep tight verification loops when vibe coding?',
+      answer: 'Fast checks catch drift before complexity compounds.',
+      prompt: 'When should you run automated checks during AI-assisted coding?',
+      choices: [
+        { id: 'a', text: 'After each small, focused change.' },
+        { id: 'b', text: 'Only at the very end of the week.' },
+      ],
+      passage: {
+        id: 'cpassmat000000002',
+        bookId: bookB,
+        title: 'Vibe Coding',
+        author: 'Gene Kim',
+        location: 'Chapter 2',
+        quote: 'Tight verification loops keep generated code grounded in real behavior.',
+      },
+    },
+  ];
+
+  await page.route('**/api/study', async route => {
+    const action = route.request().postDataJSON() as StudyAction | null;
+    if (action?.type === 'book-notes') {
+      bookNoteWrites.push({ bookId: action.bookId, notes: action.notes });
+      state.bookNotes = { ...(state.bookNotes ?? {}), [action.bookId]: action.notes };
+    }
+    await route.fulfill({ json: state });
+  });
+  await page.route('**/api/books', route => route.fulfill({
+    json: [
+      { id: bookA, title: 'Philosophy of Software Design', author: 'John Ousterhout', format: 'epub', status: 'ready', progress: 2, total: 2, error: null, _count: { units: 2, passages: 2 } },
+      { id: bookB, title: 'Vibe Coding', author: 'Gene Kim', format: 'epub', status: 'ready', progress: 1, total: 1, error: null, _count: { units: 1, passages: 2 } },
+      { id: bookC, title: 'Clean Systems', author: 'A. Writer', format: 'pdf', status: 'ready', progress: 1, total: 1, error: null, _count: { units: 1, passages: 0 } },
+    ],
+  }));
+  await page.route(`**/api/books/${bookA}/units`, route => route.fulfill({
+    json: [
+      { id: 'uA1', ordinal: 0, location: 'Chapter 1: Complexity' },
+      { id: 'uA2', ordinal: 1, location: 'Chapter 4: Deep Modules' },
+    ],
+  }));
+  await page.route(`**/api/books/${bookA}/units/uA1`, route => route.fulfill({
+    json: { id: 'uA1', bookId: bookA, location: 'Chapter 1: Complexity', text: 'Chapter one explores how complexity accumulates in software.\n\nReducing cognitive load is the core goal.' },
+  }));
+  await page.route(`**/api/books/${bookA}/units/uA2`, route => route.fulfill({
+    json: {
+      id: 'uA2',
+      bookId: bookA,
+      location: 'Chapter 4: Deep Modules',
+      text: 'Deep modules hide complexity behind simple interfaces.\n\nShallow pass-through methods add indirection without pulling their weight.',
+    },
+  }));
+  await page.route(`**/api/books/${bookA}/guide`, route => route.fulfill({
+    json: {
+      bookId: bookA,
+      runId: 'crun0000000000099',
+      runMode: 'tiered',
+      runStage: 'completed',
+      runStatus: 'completed',
+      scannedChunks: 2,
+      totalChunks: 2,
+      items: [
+        {
+          id: 'disc:d1',
+          source: 'discovery',
+          unitId: 'uA2',
+          start: 0,
+          end: 54,
+          quote: 'Deep modules hide complexity behind simple interfaces.',
+          title: 'Deep modules',
+          reason: 'Central design principle for managing software complexity.',
+          priority: 'essential',
+          rank: 1,
+          selected: true,
+          accepted: true,
+          materialId: 'matA',
+        },
+        {
+          id: 'disc:d2',
+          source: 'discovery',
+          unitId: 'uA2',
+          start: 56,
+          end: 129,
+          quote: 'Shallow pass-through methods add indirection without pulling their weight.',
+          title: 'Avoid shallow wrappers',
+          reason: 'Shows the main anti-pattern to watch for during code review.',
+          priority: 'useful',
+          rank: 2,
+          selected: false,
+          accepted: false,
+          materialId: null,
+        },
+      ],
+    },
+  }));
+  await page.route('**/api/materials', route => route.fulfill({ json: allMaterials }));
+  await page.route('**/api/passages**', route => {
+    const url = new URL(route.request().url());
+    const bookIds = url.searchParams.get('bookIds')?.split(',').filter(Boolean) ?? [];
+    const items = bookIds.length > 0 ? allPassages.filter(item => bookIds.includes(item.bookId)) : allPassages;
+    return route.fulfill({ json: { items, nextCursor: null } });
+  });
+
+  await open(page);
+
+  // When books exist, Study defaults to All books and tucks Database indexing starter away
+  const scopeGroup = page.getByRole('group', { name: 'Choose books to study' });
+  await expect(scopeGroup.getByRole('button', { name: 'All books (3)' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /Starter: Database indexing/ })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('heading', { name: 'Understanding indexes' })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Review Queue (2)' })).toBeVisible();
+
+  // Select 1 book (Philosophy of Software Design): Digest, Reader, per-book Notes, Practice, and Review scope to it
+  const readingPanel = page.getByRole('tabpanel', { name: 'Reading and notes' });
+  await scopeGroup.getByRole('button', { name: /Philosophy of Software Design/ }).click();
+  await expect(readingPanel.getByRole('heading', { name: 'Philosophy of Software Design', level: 2 })).toBeVisible();
+  await expect(readingPanel.getByRole('heading', { name: 'Deep modules' })).toBeVisible();
+  await expect(readingPanel.getByText('Verification loops')).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Review Queue (1)' })).toBeVisible();
+
+  // Per-book notes save directly to Book A
+  const bookANotes = readingPanel.getByLabel('Your notes on Philosophy of Software Design');
+  await expect(bookANotes).toHaveValue('Initial note on Philosophy');
+  await bookANotes.fill('Updated note on Philosophy');
+  await expect.poll(() => bookNoteWrites.length).toBe(1);
+  expect(bookNoteWrites[0]).toEqual({ bookId: bookA, notes: 'Updated note on Philosophy' });
+
+  // Open the dedicated full-focus book reader from the Study header
+  await page.getByRole('button', { name: 'Read book' }).click();
+  const reader = page.locator('[data-view="reader"]');
+  await expect(reader).toBeVisible();
+  await expect(page.locator('.app-sidebar')).toHaveCount(0);
+  await expect(reader.getByRole('heading', { name: 'Chapter 1: Complexity', level: 1 })).toBeVisible();
+  await expect(reader.locator('.book-page-prose').getByText('Reducing cognitive load is the core goal.')).toBeVisible();
+  await expect(reader.getByText(/No key ideas flagged in this section/)).toBeVisible();
+
+  // Left slide-over Chapters drawer marks key chapters and filters to Key (1), Esc closes it
+  await reader.getByRole('button', { name: 'Chapters' }).click();
+  const chaptersDrawer = page.getByRole('dialog', { name: 'Chapters and sections' });
+  await expect(chaptersDrawer).toBeVisible();
+  const tocFilter = chaptersDrawer.getByRole('group', { name: 'Filter chapters' });
+  await tocFilter.getByRole('button', { name: 'Key (1)' }).click();
+  await expect(chaptersDrawer.locator('.toc-btn')).toHaveCount(1);
+  await expect(chaptersDrawer.locator('.toc-btn')).toContainText('1 essential');
+  await expect(chaptersDrawer.locator('.toc-btn')).toContainText('1 useful');
+  await page.keyboard.press('Escape');
+  await expect(chaptersDrawer).toHaveCount(0);
+
+  // Jump straight to the next key section via the quiet inline note
+  await reader.getByRole('button', { name: /Next key section/ }).click();
+  await expect(reader.getByRole('heading', { name: 'Chapter 4: Deep Modules', level: 1 })).toBeVisible();
+
+  // Chapter guide stays quietly collapsed as a pill until opened
+  const guidePill = reader.locator('details.reader-guide-pill');
+  await expect(guidePill).not.toHaveAttribute('open', '');
+  await guidePill.locator('summary').click();
+  await expect(guidePill).toContainText('Central design principle for managing software complexity.');
+  await expect(guidePill).toContainText('Avoid shallow wrappers');
+
+  // Inline highlights wrap exact passages and open the why-it-matters callout on click
+  const essentialMark = reader.locator('button.reader-mark.mark-essential');
+  await expect(essentialMark).toHaveText('Deep modules hide complexity behind simple interfaces.');
+  await essentialMark.click();
+  await expect(reader.getByRole('region', { name: 'Reading note for Deep modules' })).toContainText('Central design principle for managing software complexity.');
+
+  // Highlights can be toggled off and back on cleanly
+  await reader.getByRole('button', { name: 'Highlights' }).click();
+  await expect(reader.locator('button.reader-mark')).toHaveCount(0);
+  await expect(reader.locator('.book-page-prose').getByText('Deep modules hide complexity behind simple interfaces.')).toBeVisible();
+  await reader.getByRole('button', { name: 'Highlights' }).click();
+  await expect(reader.locator('button.reader-mark.mark-essential')).toBeVisible();
+
+  // Right slide-over Notes drawer shows the book's persistent notebook and dismisses on Esc
+  await reader.getByRole('button', { name: 'Notes' }).click();
+  const notesDrawer = page.getByRole('dialog', { name: 'Notes for Philosophy of Software Design' });
+  await expect(notesDrawer.getByLabel('Your notes on Philosophy of Software Design')).toHaveValue('Updated note on Philosophy');
+  await page.keyboard.press('Escape');
+  await expect(notesDrawer).toHaveCount(0);
+
+  // WCAG 2.2 AA & 320px narrow reflow check inside full-focus Book Reader
+  const readerAxe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(readerAxe.violations).toEqual([]);
+  await page.setViewportSize({ width: 320, height: 900 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+  await page.setViewportSize({ width: 1280, height: 850 });
+
+  // Return cleanly to Study
+  await reader.getByRole('button', { name: 'Study', exact: true }).click();
+  await expect(page.locator('.app-shell')).toBeVisible();
+
+  // Practice & Review Queue show only Book A (no starter unless toggled)
+  await openStudyTab(page, 'Practice');
+  const practicePanel = page.getByRole('tabpanel', { name: 'Practice' });
+  await expect(practicePanel.getByRole('heading', { name: 'Which query is the strongest candidate?' })).toHaveCount(0);
+  await expect(practicePanel.getByRole('heading', { name: 'Deep modules' })).toBeVisible();
+
+  await openStudyTab(page, 'Review Queue');
+  const reviewPanel = page.getByRole('tabpanel', { name: 'Review queue' });
+  await expect(reviewPanel.locator('.flash-question')).toHaveText('What makes a software module deep?');
+
+  // Toggle a second book (Vibe Coding) ON -> now studying 2 of 3 books together
+  await scopeGroup.getByRole('button', { name: /Vibe Coding/ }).click();
+  await expect(page.getByRole('tab', { name: 'Review Queue (2)' })).toBeVisible();
+  await openStudyTab(page, 'Practice');
+  await expect(practicePanel.getByText('Challenge 1 of 2')).toBeVisible();
+  await practicePanel.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(practicePanel.getByRole('heading', { name: 'Verification loops' })).toBeVisible();
+
+  // Toggle Starter: Database indexing ON -> starter cards & curated scenario appear
+  await page.getByRole('button', { name: /Starter: Database indexing/ }).click();
+  await expect(practicePanel.getByRole('heading', { name: 'Which query is the strongest candidate?' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Review Queue (5)' })).toBeVisible();
+
+  // Accessibility & 320px narrow reflow check
+  await openStudyTab(page, 'Reading & Notes');
+  const studyAxe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(studyAxe.violations).toEqual([]);
   await page.setViewportSize({ width: 320, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });

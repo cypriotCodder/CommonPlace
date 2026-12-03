@@ -17,6 +17,7 @@ const legacy = z.object({
 const action = z.discriminatedUnion('type', [
   z.object({ type: z.literal('import'), data: legacy }),
   z.object({ type: z.literal('notes'), notes: z.string().max(5_000_000) }),
+  z.object({ type: z.literal('book-notes'), bookId: z.string().uuid(), notes: z.string().max(5_000_000) }),
   z.object({ type: z.literal('read') }),
   z.object({ type: z.literal('practice'), choice: z.enum(['a', 'b', 'c']) }),
   z.object({ type: z.literal('review'), cardId: z.string().min(1).max(100), outcome: z.enum(['again', 'confident']) }),
@@ -26,19 +27,21 @@ async function snapshot(): Promise<StudySnapshot> {
   const materials = await db.studyMaterial.findMany({ orderBy: { createdAt: 'asc' }, take: 200, include: { passage: true } });
   const studyCards = [...cards.map(card => ({ ...card, kind: 'curated' as const, source: null })), ...materials.map(item => ({
     id: `book-review:${item.id}`, q: item.question, a: item.answer, kind: 'book' as const,
-    source: { title: item.passage.title, author: item.passage.author, location: item.passage.location, quote: item.passage.quote,
+    source: { bookId: item.passage.bookId, title: item.passage.title, author: item.passage.author, location: item.passage.location, quote: item.passage.quote,
       topic: item.title, freshnessNote: item.freshnessNote, verifiedSource: item.verifiedSource, checkedAt: item.checkedAt?.toISOString() ?? null },
   }))];
   const ids = studyCards.map(card => card.id);
-  const [progress, schedule, events, imported] = await Promise.all([
+  const [progress, schedule, events, imported, notedBooks] = await Promise.all([
     db.conceptProgress.findUnique({ where: { conceptId } }),
     db.reviewCard.findMany({ where: { cardId: { in: ids } } }),
     db.reviewEvent.groupBy({ by: ['cardId'], where: { outcome: 'confident', cardId: { in: ids } } }),
     db.migrationMarker.findUnique({ where: { id: 'prototype-v1' } }),
+    db.book.findMany({ where: { notes: { not: '' } }, select: { id: true, notes: true }, take: 200 }),
   ]);
   const due = new Map(schedule.map(item => [item.cardId, item.dueAt.getTime()]));
+  const bookNotes = Object.fromEntries(notedBooks.map(book => [book.id, book.notes]));
   const now = Date.now();
-  return { prototypeImported: !!imported, notes: progress?.notes ?? '', read: progress?.read ?? false, practice: progress?.practice ?? false,
+  return { prototypeImported: !!imported, notes: progress?.notes ?? '', bookNotes, read: progress?.read ?? false, practice: progress?.practice ?? false,
     cards: studyCards.map(card => ({ ...card, due: (due.get(card.id) ?? 0) <= now, dueAt: due.get(card.id) ?? null, confident: events.some(event => event.cardId === card.id) })) };
 }
 
@@ -69,6 +72,9 @@ export async function POST(request: NextRequest) {
         await tx.migrationMarker.create({ data: { id: 'prototype-v1' } });
       } else if (value.type === 'notes') {
         await tx.conceptProgress.upsert({ where: { conceptId }, create: { conceptId, notes: value.notes }, update: { notes: value.notes } });
+      } else if (value.type === 'book-notes') {
+        const updated = await tx.book.updateMany({ where: { id: value.bookId }, data: { notes: value.notes } });
+        if (updated.count === 0) throw new InputError('Book not found.', 404);
       } else if (value.type === 'read') {
         await tx.conceptProgress.upsert({ where: { conceptId }, create: { conceptId, read: true }, update: { read: true } });
       } else if (value.type === 'practice') {

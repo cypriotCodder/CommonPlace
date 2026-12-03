@@ -11,7 +11,19 @@ export async function GET(request: NextRequest) {
     requireLocal(request);
     const cursor = request.nextUrl.searchParams.get('before');
     if (cursor && !/^c[a-z0-9]{10,40}$/.test(cursor)) throw new InputError('Invalid passage cursor.');
-    const rows = await db.passage.findMany({ where: { conceptId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 21,
+    const rawBookIds = request.nextUrl.searchParams.get('bookIds');
+    let bookIds: string[] | null = null;
+    if (rawBookIds !== null && rawBookIds.trim() !== '') {
+      const parsedIds = rawBookIds.split(',').map(id => id.trim()).filter(Boolean);
+      if (parsedIds.length > 200 || parsedIds.some(id => !/^[0-9a-f-]{36}$/i.test(id))) {
+        throw new InputError('Invalid book filter.');
+      }
+      bookIds = parsedIds;
+    }
+    const rows = await db.passage.findMany({
+      where: { conceptId, ...(bookIds ? { bookId: { in: bookIds } } : {}) },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 21,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
     const items = rows.slice(0, 20);

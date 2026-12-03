@@ -1,0 +1,796 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  HighlighterCircleIcon,
+  ListBulletsIcon,
+  NotePencilIcon,
+  SparkleIcon,
+  XIcon,
+} from '@phosphor-icons/react';
+import type {
+  BookGuideItem,
+  BookGuidePriority,
+  BookReadingGuide,
+  BookUnitSummary,
+  SourceUnit,
+} from '../../lib/book-types';
+import {
+  buildHighlightedParagraphs,
+  formatUnitImportanceLabel,
+  summarizeGuideByUnit,
+} from '../../lib/reading-highlights';
+import { AppearanceControl } from './AppearanceControl';
+import { bookApi, clothClass, errorMessage, jsonOptions, passagesChanged } from './book-api';
+import { useNotes } from './useNotes';
+import { useStudy } from './StudyProvider';
+
+const priorityLabels: Record<BookGuidePriority, string> = {
+  essential: 'Essential',
+  useful: 'Useful',
+  optional: 'Optional',
+  saved: 'Saved',
+};
+
+export function BookReaderView() {
+  const {
+    studyBooks,
+    booksMode,
+    selectedBookIds,
+    readerBookId,
+    openBookReader,
+    closeBookReader,
+    openBookInWorkspace,
+    navigate,
+  } = useStudy();
+
+  const readerBook = useMemo(
+    () => studyBooks.find(book => book.id === readerBookId) ?? studyBooks[0] ?? null,
+    [readerBookId, studyBooks],
+  );
+  const scopedBooks = useMemo(
+    () => (booksMode === 'all' ? studyBooks : studyBooks.filter(book => selectedBookIds.includes(book.id))),
+    [booksMode, selectedBookIds, studyBooks],
+  );
+  const switcherBooks = useMemo(() => {
+    if (!readerBook) return scopedBooks;
+    return scopedBooks.some(book => book.id === readerBook.id) ? scopedBooks : [readerBook, ...scopedBooks];
+  }, [readerBook, scopedBooks]);
+
+  const [openDrawer, setOpenDrawer] = useState<'chapters' | 'notes' | null>(null);
+  const [unitsByBook, setUnitsByBook] = useState<Record<string, BookUnitSummary[]>>({});
+  const [activeUnitByBook, setActiveUnitByBook] = useState<Record<string, string>>({});
+  const [guideByBook, setGuideByBook] = useState<Record<string, BookReadingGuide>>({});
+  const [keyChaptersOnly, setKeyChaptersOnly] = useState(false);
+  const [showHighlights, setShowHighlights] = useState(true);
+  const [activeHighlightId, setActiveHighlightId] = useState<string | null>(null);
+  const [unitsLoading, setUnitsLoading] = useState(false);
+  const [unitLoading, setUnitLoading] = useState(false);
+  const [readerUnit, setReaderUnit] = useState<SourceUnit | null>(null);
+  const [readerError, setReaderError] = useState('');
+
+  // Optional inline passage clipper
+  const [clipOpen, setClipOpen] = useState(false);
+  const [clipSelection, setClipSelection] = useState<{ start: number; end: number; quote: string } | null>(null);
+  const [clipBusy, setClipBusy] = useState(false);
+  const [clipNotice, setClipNotice] = useState('');
+  const [clipError, setClipError] = useState('');
+
+  const pageHeadingRef = useRef<HTMLHeadingElement>(null);
+  const chaptersBtnRef = useRef<HTMLButtonElement>(null);
+  const notesBtnRef = useRef<HTMLButtonElement>(null);
+  const readerSourceRef = useRef<HTMLTextAreaElement>(null);
+  const readerProseRef = useRef<HTMLDivElement>(null);
+  const pendingScrollHighlight = useRef<string | null>(null);
+  const lastDrawerRef = useRef<'chapters' | 'notes' | null>(null);
+
+  const notesTarget = useMemo(
+    () => (readerBook ? { kind: 'book' as const, bookId: readerBook.id } : { kind: 'starter' as const }),
+    [readerBook],
+  );
+  const { notes, status: noteStatus, changeNotes, retrySave } = useNotes(notesTarget);
+
+  const closeDrawer = useCallback((restoreFocus = true) => {
+    const previous = lastDrawerRef.current;
+    setOpenDrawer(null);
+    if (restoreFocus) {
+      requestAnimationFrame(() => {
+        if (previous === 'chapters') chaptersBtnRef.current?.focus();
+        else if (previous === 'notes') notesBtnRef.current?.focus();
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (openDrawer) lastDrawerRef.current = openDrawer;
+  }, [openDrawer]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && openDrawer) {
+        event.preventDefault();
+        closeDrawer(true);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openDrawer, closeDrawer]);
+
+  useEffect(() => {
+    if (readerBook) {
+      document.title = `Commonplace | ${readerBook.title}`;
+      pageHeadingRef.current?.focus();
+      window.scrollTo(0, 0);
+    }
+  }, [readerBook]);
+
+  const refreshBookGuide = useCallback(async (bookId: string) => {
+    try {
+      const guide = await bookApi<BookReadingGuide>(`/api/books/${bookId}/guide`);
+      setGuideByBook(prev => ({ ...prev, [bookId]: guide }));
+    } catch {
+      // Non-blocking: reading still works cleanly without guide annotations.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!readerBook) return;
+    void refreshBookGuide(readerBook.id);
+    const onRefresh = () => { void refreshBookGuide(readerBook.id); };
+    window.addEventListener('commonplace:passages-changed', onRefresh);
+    window.addEventListener('commonplace:materials-changed', onRefresh);
+    return () => {
+      window.removeEventListener('commonplace:passages-changed', onRefresh);
+      window.removeEventListener('commonplace:materials-changed', onRefresh);
+    };
+  }, [readerBook, refreshBookGuide]);
+
+  useEffect(() => {
+    if (!readerBook) return;
+    if (unitsByBook[readerBook.id]) return;
+    let cancelled = false;
+    setUnitsLoading(true);
+    setReaderError('');
+    bookApi<BookUnitSummary[]>(`/api/books/${readerBook.id}/units`)
+      .then(list => {
+        if (cancelled) return;
+        setUnitsByBook(prev => ({ ...prev, [readerBook.id]: list }));
+        if (list.length > 0) {
+          setActiveUnitByBook(prev => (prev[readerBook.id] ? prev : { ...prev, [readerBook.id]: list[0].id }));
+        }
+      })
+      .catch(err => {
+        if (!cancelled) setReaderError(errorMessage(err));
+      })
+      .finally(() => {
+        if (!cancelled) setUnitsLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [readerBook, unitsByBook]);
+
+  const readerUnits = readerBook ? (unitsByBook[readerBook.id] ?? []) : [];
+  const activeUnitId = readerBook ? (activeUnitByBook[readerBook.id] ?? readerUnits[0]?.id ?? '') : '';
+  const activeGuide = readerBook ? (guideByBook[readerBook.id] ?? null) : null;
+
+  useEffect(() => {
+    if (!readerBook || !activeUnitId) return;
+    if (readerUnit && readerUnit.id === activeUnitId && readerUnit.bookId === readerBook.id) return;
+    let cancelled = false;
+    setUnitLoading(true);
+    setReaderError('');
+    setActiveHighlightId(null);
+    setClipOpen(false);
+    setClipSelection(null);
+    setClipNotice('');
+    setClipError('');
+    bookApi<SourceUnit>(`/api/books/${readerBook.id}/units/${activeUnitId}`)
+      .then(unit => {
+        if (!cancelled) setReaderUnit(unit);
+      })
+      .catch(err => {
+        if (!cancelled) setReaderError(errorMessage(err));
+      })
+      .finally(() => {
+        if (!cancelled) setUnitLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [readerBook, activeUnitId, readerUnit]);
+
+  useEffect(() => {
+    const targetId = pendingScrollHighlight.current;
+    if (!targetId || !showHighlights) return;
+    pendingScrollHighlight.current = null;
+    const node = readerProseRef.current?.querySelector<HTMLElement>(`[data-guide-id="${CSS.escape(targetId)}"]`);
+    if (node) {
+      node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      node.focus({ preventScroll: true });
+    }
+  }, [activeHighlightId, showHighlights, readerUnit]);
+
+  const activeUnitIndex = readerUnits.findIndex(unit => unit.id === activeUnitId);
+  const prevUnit = activeUnitIndex > 0 ? readerUnits[activeUnitIndex - 1] : null;
+  const nextUnit = activeUnitIndex >= 0 && activeUnitIndex < readerUnits.length - 1 ? readerUnits[activeUnitIndex + 1] : null;
+  const progressPercent = readerUnits.length > 0 && activeUnitIndex >= 0
+    ? Math.round(((activeUnitIndex + 1) / readerUnits.length) * 100)
+    : 0;
+
+  const guideByUnit = useMemo(() => summarizeGuideByUnit(activeGuide?.items ?? []), [activeGuide]);
+  const keyUnits = useMemo(
+    () => readerUnits.filter(unit => (guideByUnit.get(unit.id)?.total ?? 0) > 0),
+    [guideByUnit, readerUnits],
+  );
+  const visibleTocUnits = useMemo(
+    () => (keyChaptersOnly && keyUnits.length > 0 ? keyUnits : readerUnits),
+    [keyChaptersOnly, keyUnits, readerUnits],
+  );
+  const chapterGuideItems = useMemo(
+    () => (activeGuide && activeUnitId ? activeGuide.items.filter(item => item.unitId === activeUnitId) : []),
+    [activeGuide, activeUnitId],
+  );
+  const activeUnitSummary = activeUnitId ? guideByUnit.get(activeUnitId) : undefined;
+  const nextKeyUnit = useMemo(() => {
+    if (keyUnits.length === 0) return null;
+    const after = readerUnits.slice(activeUnitIndex + 1).find(unit => (guideByUnit.get(unit.id)?.total ?? 0) > 0);
+    return after ?? keyUnits[0];
+  }, [activeUnitIndex, guideByUnit, keyUnits, readerUnits]);
+
+  const highlightedParagraphs = useMemo(
+    () => (readerUnit ? buildHighlightedParagraphs(readerUnit.text, showHighlights ? chapterGuideItems : []) : []),
+    [chapterGuideItems, readerUnit, showHighlights],
+  );
+
+  if (!readerBook) return null;
+
+  function goToUnit(unitId: string, scrollTop = true) {
+    if (!readerBook) return;
+    setActiveUnitByBook(prev => ({ ...prev, [readerBook.id]: unitId }));
+    if (scrollTop) window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function jumpToHighlight(item: BookGuideItem) {
+    pendingScrollHighlight.current = item.id;
+    setShowHighlights(true);
+    setActiveHighlightId(item.id);
+  }
+
+  function captureReaderSelection() {
+    const field = readerSourceRef.current;
+    if (!field || !readerUnit) return;
+    const start = field.selectionStart;
+    const end = field.selectionEnd;
+    if (end <= start) {
+      setClipError('Highlight a passage in the text box first.');
+      return;
+    }
+    const quote = readerUnit.text.slice(start, end);
+    if (!quote.trim() || quote.length > 20_000) {
+      setClipError('Select a non-empty passage of at most 20,000 characters.');
+      return;
+    }
+    setClipSelection({ start, end, quote });
+    setClipError('');
+    setClipNotice('');
+  }
+
+  async function saveReaderClip(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!readerBook || !readerUnit || !clipSelection) return;
+    const fields = new FormData(event.currentTarget);
+    setClipBusy(true);
+    setClipError('');
+    try {
+      await bookApi('/api/passages', jsonOptions('POST', {
+        unitId: readerUnit.id,
+        start: clipSelection.start,
+        end: clipSelection.end,
+        quote: clipSelection.quote,
+        title: fields.get('title'),
+        author: fields.get('author'),
+        location: fields.get('location'),
+      }));
+      setClipSelection(null);
+      setClipNotice('Passage saved to your Study digest.');
+      passagesChanged();
+      await refreshBookGuide(readerBook.id);
+    } catch (err) {
+      setClipError(errorMessage(err));
+    } finally {
+      setClipBusy(false);
+    }
+  }
+
+  return (
+    <div className="reader-shell" data-view="reader">
+      <header className="reader-topbar">
+        <div className="reader-topbar-group">
+          <button type="button" className="reader-bar-btn" onClick={closeBookReader}>
+            <ArrowLeftIcon size={16} aria-hidden="true" />
+            <span>Study</span>
+          </button>
+          <button
+            ref={chaptersBtnRef}
+            type="button"
+            className={`reader-bar-btn${openDrawer === 'chapters' ? ' active' : ''}`}
+            aria-expanded={openDrawer === 'chapters'}
+            aria-controls="reader-chapters-drawer"
+            onClick={() => setOpenDrawer(prev => (prev === 'chapters' ? null : 'chapters'))}
+          >
+            <ListBulletsIcon size={16} aria-hidden="true" />
+            <span>Chapters</span>
+          </button>
+        </div>
+
+        <div className="reader-topbar-center">
+          <span className="reader-topbar-book">{readerBook.title}</span>
+          {readerUnits.length > 0 && activeUnitIndex >= 0 && (
+            <span className="reader-topbar-pos">
+              {activeUnitIndex + 1} / {readerUnits.length}
+            </span>
+          )}
+        </div>
+
+        <div className="reader-topbar-group reader-topbar-right">
+          {(activeGuide?.items.length ?? 0) > 0 && (
+            <button
+              type="button"
+              className={`reader-bar-btn${showHighlights ? ' active' : ''}`}
+              aria-pressed={showHighlights}
+              onClick={() => setShowHighlights(value => !value)}
+            >
+              <HighlighterCircleIcon size={16} aria-hidden="true" />
+              <span className="reader-bar-label">Highlights</span>
+            </button>
+          )}
+          <button
+            ref={notesBtnRef}
+            type="button"
+            className={`reader-bar-btn${openDrawer === 'notes' ? ' active' : ''}`}
+            aria-expanded={openDrawer === 'notes'}
+            aria-controls="reader-notes-drawer"
+            onClick={() => setOpenDrawer(prev => (prev === 'notes' ? null : 'notes'))}
+          >
+            <NotePencilIcon size={16} aria-hidden="true" />
+            <span className="reader-bar-label">Notes</span>
+          </button>
+          <AppearanceControl />
+        </div>
+
+        <div
+          className="reader-progress-track"
+          role="progressbar"
+          aria-label="Book reading position"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progressPercent}
+        >
+          <div className="reader-progress-fill" style={{ width: `${progressPercent}%` }} />
+        </div>
+      </header>
+
+      <main id="main-content" className="book-page-canvas" tabIndex={-1}>
+        <article className="book-page" aria-labelledby="book-page-chapter-title">
+          <div className="book-page-head">
+            <div className="book-page-running">
+              <span className="book-page-eyebrow">
+                {readerBook.title}{readerBook.author ? ` · ${readerBook.author}` : ''}
+              </span>
+              {readerUnits.length > 1 && (
+                <div className="book-page-turners">
+                  <button
+                    type="button"
+                    className="reader-turn-btn"
+                    aria-label="Previous chapter"
+                    disabled={!prevUnit || unitLoading}
+                    onClick={() => prevUnit && goToUnit(prevUnit.id)}
+                  >
+                    <ArrowLeftIcon size={15} aria-hidden="true" />
+                    <span>Prev</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="reader-turn-btn"
+                    aria-label="Next chapter"
+                    disabled={!nextUnit || unitLoading}
+                    onClick={() => nextUnit && goToUnit(nextUnit.id)}
+                  >
+                    <span>Next</span>
+                    <ArrowRightIcon size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <h1 id="book-page-chapter-title" ref={pageHeadingRef} tabIndex={-1} className="book-page-title">
+              {readerUnit?.location ?? readerUnits[activeUnitIndex]?.location ?? 'Book chapters'}
+            </h1>
+
+            {!unitsLoading && !unitLoading && !readerError && activeGuide && (
+              chapterGuideItems.length > 0 ? (
+                <details className="reader-guide-pill">
+                  <summary className="reader-guide-pill-trigger">
+                    <SparkleIcon size={14} weight="fill" aria-hidden="true" />
+                    <span>Chapter guide</span>
+                    <span className="reader-guide-pill-meta">
+                      {formatUnitImportanceLabel(activeUnitSummary)}
+                    </span>
+                  </summary>
+                  <div className="reader-guide-pill-panel">
+                    {activeGuide.runId && activeGuide.totalChunks > 0 && activeGuide.scannedChunks < activeGuide.totalChunks && (
+                      <p className="field-hint" style={{ margin: 0 }}>
+                        Covers {activeGuide.scannedChunks} of {activeGuide.totalChunks} chunks scanned so far.{' '}
+                        <button type="button" className="btn-ghost" style={{ padding: 0 }} onClick={() => openBookInWorkspace(readerBook.id)}>
+                          Continue scan in AI Workspace
+                        </button>
+                      </p>
+                    )}
+                    <ul className="chapter-guide-list">
+                      {chapterGuideItems.map(item => (
+                        <li className="chapter-guide-item" key={item.id}>
+                          <div className="chapter-guide-item-head">
+                            <span className={`guide-badge badge-${item.priority}`}>{priorityLabels[item.priority]}</span>
+                            {item.accepted && <span className="pill-tag">Accepted in Study</span>}
+                            {!item.accepted && item.source === 'discovery' && !item.selected && (
+                              <span className="field-hint" style={{ margin: 0 }}>Unselected in AI Workspace</span>
+                            )}
+                          </div>
+                          <strong className="chapter-guide-item-title">{item.title}</strong>
+                          <p className="chapter-guide-item-reason">{item.reason}</p>
+                          <div className="actions">
+                            <button type="button" className="btn-ghost" style={{ padding: 0 }} onClick={() => jumpToHighlight(item)}>
+                              Jump to passage <ArrowRightIcon size={13} aria-hidden="true" />
+                            </button>
+                            {item.accepted && (
+                              <button type="button" className="btn-ghost" style={{ padding: 0 }} onClick={() => navigate('study', 'practice')}>
+                                Practice
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </details>
+              ) : activeGuide.runId ? (
+                <div className="reader-quiet-note" role="status">
+                  <span>
+                    No key ideas flagged in this section{activeGuide.scannedChunks < activeGuide.totalChunks ? ' (scan in progress)' : ''}.
+                  </span>
+                  {nextKeyUnit && nextKeyUnit.id !== activeUnitId && (
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      style={{ padding: 0 }}
+                      onClick={() => goToUnit(nextKeyUnit.id)}
+                    >
+                      Next key section <ArrowRightIcon size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="reader-quiet-note">
+                  <span>Run Stage 1 discovery in AI Workspace to mark key chapters and passages.</span>
+                  <button type="button" className="btn-ghost" style={{ padding: 0 }} onClick={() => openBookInWorkspace(readerBook.id)}>
+                    Open AI Workspace <ArrowRightIcon size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              )
+            )}
+          </div>
+
+          {readerError && (
+            <div className="error-banner" role="alert">
+              <span>{readerError}</span>
+            </div>
+          )}
+
+          {(unitsLoading || unitLoading) && !readerError && (
+            <p role="status" className="field-hint">Loading section…</p>
+          )}
+
+          {!unitsLoading && !unitLoading && !readerError && highlightedParagraphs.length > 0 && (
+            <div className="book-page-prose" ref={readerProseRef}>
+              {highlightedParagraphs.map((paragraph, pIndex) => {
+                const inspectorItem = paragraph.segments.find(
+                  seg => seg.item && seg.isFirstForItem && seg.item.id === activeHighlightId,
+                )?.item ?? null;
+                return (
+                  <div key={`${readerUnit?.id ?? 'u'}-${pIndex}`}>
+                    <p className="prose">
+                      {paragraph.segments.map((seg, sIndex) => (
+                        seg.item ? (
+                          <button
+                            key={`${seg.start}-${sIndex}`}
+                            type="button"
+                            className={`reader-mark mark-${seg.item.priority}${activeHighlightId === seg.item.id ? ' selected' : ''}`}
+                            data-guide-id={seg.isFirstForItem ? seg.item.id : undefined}
+                            aria-pressed={activeHighlightId === seg.item.id}
+                            title={`${priorityLabels[seg.item.priority]}: ${seg.item.title}`}
+                            onClick={() => setActiveHighlightId(prev => (prev === seg.item!.id ? null : seg.item!.id))}
+                          >
+                            {seg.text}
+                          </button>
+                        ) : (
+                          <span key={`${seg.start}-${sIndex}`}>{seg.text}</span>
+                        )
+                      ))}
+                    </p>
+                    {inspectorItem && (
+                      <div className="highlight-inspector" role="region" aria-label={`Reading note for ${inspectorItem.title}`}>
+                        <div className="highlight-inspector-head">
+                          <div className="actions" style={{ gap: 8 }}>
+                            <span className={`guide-badge badge-${inspectorItem.priority}`}>
+                              {priorityLabels[inspectorItem.priority]}
+                            </span>
+                            <strong>{inspectorItem.title}</strong>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            aria-label="Close highlight details"
+                            onClick={() => setActiveHighlightId(null)}
+                          >
+                            <XIcon size={15} aria-hidden="true" />
+                          </button>
+                        </div>
+                        <p className="highlight-inspector-reason">{inspectorItem.reason}</p>
+                        <div className="actions">
+                          {inspectorItem.accepted && (
+                            <button type="button" className="btn-ghost" style={{ padding: 0 }} onClick={() => navigate('study', 'practice')}>
+                              Practice in Study <ArrowRightIcon size={13} aria-hidden="true" />
+                            </button>
+                          )}
+                          {inspectorItem.source === 'discovery' && (
+                            <button type="button" className="btn-ghost" style={{ padding: 0 }} onClick={() => openBookInWorkspace(readerBook.id)}>
+                              Inspect in AI Workspace <ArrowRightIcon size={13} aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {readerUnit && !unitLoading && (
+            <details
+              className="disclosure"
+              style={{ marginTop: 36 }}
+              open={clipOpen}
+              onToggle={event => setClipOpen((event.currentTarget as HTMLDetailsElement).open)}
+            >
+              <summary>Save a passage from this section</summary>
+              {clipOpen && (
+                <div style={{ display: 'grid', gap: 12, marginTop: 14 }}>
+                  <p className="field-hint" style={{ margin: 0 }}>
+                    Select exact text in the source box (mouse, touch, or Shift + arrow keys), then choose <strong>Use selected text</strong>.
+                  </p>
+                  <label className="field-label">
+                    Section text
+                    <textarea
+                      ref={readerSourceRef}
+                      className="field-textarea"
+                      rows={7}
+                      readOnly
+                      value={readerUnit.text}
+                    />
+                  </label>
+                  <div className="actions">
+                    <button type="button" className="btn btn-secondary" onClick={captureReaderSelection}>
+                      Use selected text
+                    </button>
+                  </div>
+                  {clipError && <div className="error-banner" role="alert"><span>{clipError}</span></div>}
+                  {clipNotice && <div role="status" className="field-hint">{clipNotice}</div>}
+                  {clipSelection && (
+                    <form onSubmit={saveReaderClip} style={{ display: 'grid', gap: 12 }}>
+                      <blockquote className="quote-block">{clipSelection.quote}</blockquote>
+                      <div className="field-grid">
+                        <label className="field-label">
+                          Book title
+                          <input className="field-input" name="title" defaultValue={readerBook.title} required maxLength={500} disabled={clipBusy} />
+                        </label>
+                        <label className="field-label">
+                          Author
+                          <input className="field-input" name="author" defaultValue={readerBook.author} maxLength={500} disabled={clipBusy} />
+                        </label>
+                        <label className="field-label">
+                          Source location
+                          <input className="field-input" name="location" defaultValue={readerUnit.location} required maxLength={250} disabled={clipBusy} />
+                        </label>
+                      </div>
+                      <div className="actions">
+                        <button type="submit" className="btn" disabled={clipBusy}>
+                          {clipBusy ? 'Saving…' : 'Save passage'}
+                        </button>
+                        <button type="button" className="btn-ghost" onClick={() => setClipSelection(null)}>
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              )}
+            </details>
+          )}
+
+          {readerUnits.length > 1 && (
+            <nav className="book-page-footer" aria-label="Chapter navigation">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={!prevUnit || unitLoading}
+                onClick={() => prevUnit && goToUnit(prevUnit.id)}
+              >
+                <ArrowLeftIcon size={15} aria-hidden="true" />
+                <span>{prevUnit ? prevUnit.location : 'Start of book'}</span>
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={!nextUnit || unitLoading}
+                onClick={() => nextUnit && goToUnit(nextUnit.id)}
+              >
+                <span>{nextUnit ? nextUnit.location : 'End of book'}</span>
+                <ArrowRightIcon size={15} aria-hidden="true" />
+              </button>
+            </nav>
+          )}
+        </article>
+      </main>
+
+      {openDrawer && (
+        <div
+          className="reader-backdrop"
+          aria-hidden="true"
+          onClick={() => closeDrawer(true)}
+        />
+      )}
+
+      {openDrawer === 'chapters' && (
+        <aside
+          id="reader-chapters-drawer"
+          className="reader-drawer drawer-left"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Chapters and sections"
+        >
+          <div className="reader-drawer-head">
+            <div>
+              <h2>Chapters</h2>
+              <p className="field-hint" style={{ margin: 0 }}>
+                {readerUnits.length} {readerUnits.length === 1 ? 'section' : 'sections'}
+                {keyUnits.length > 0 ? ` · ${keyUnits.length} key` : ''}
+              </p>
+            </div>
+            <button type="button" className="reader-bar-btn" aria-label="Close chapters" onClick={() => closeDrawer(true)}>
+              <XIcon size={17} aria-hidden="true" />
+            </button>
+          </div>
+
+          {switcherBooks.length > 1 && (
+            <div className="reader-drawer-section">
+              <p className="field-hint" style={{ margin: '0 0 8px' }}>Switch book</p>
+              <div className="study-scope-chips" role="group" aria-label="Choose book to read">
+                {switcherBooks.map(book => (
+                  <button
+                    key={book.id}
+                    type="button"
+                    className={`scope-chip${book.id === readerBook.id ? ' active' : ''}`}
+                    aria-pressed={book.id === readerBook.id}
+                    onClick={() => openBookReader(book.id)}
+                  >
+                    <span className={`scope-dot ${clothClass(book.id)}`} aria-hidden="true" />
+                    <span className="scope-chip-title">{book.title}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {keyUnits.length > 0 && (
+            <div className="reader-drawer-filter">
+              <div className="toc-filter" role="group" aria-label="Filter chapters">
+                <button
+                  type="button"
+                  className={`toc-filter-btn${!keyChaptersOnly ? ' active' : ''}`}
+                  aria-pressed={!keyChaptersOnly}
+                  onClick={() => setKeyChaptersOnly(false)}
+                >
+                  All ({readerUnits.length})
+                </button>
+                <button
+                  type="button"
+                  className={`toc-filter-btn${keyChaptersOnly ? ' active' : ''}`}
+                  aria-pressed={keyChaptersOnly}
+                  onClick={() => setKeyChaptersOnly(true)}
+                >
+                  Key ({keyUnits.length})
+                </button>
+              </div>
+            </div>
+          )}
+
+          <ul className="toc-list reader-drawer-list">
+            {visibleTocUnits.map(unit => {
+              const summary = guideByUnit.get(unit.id);
+              const originalIndex = readerUnits.findIndex(item => item.id === unit.id);
+              return (
+                <li key={unit.id}>
+                  <button
+                    type="button"
+                    className={`toc-btn${unit.id === activeUnitId ? ' active' : ''}${summary?.hasKey ? ' has-key' : ''}`}
+                    aria-current={unit.id === activeUnitId ? 'location' : undefined}
+                    onClick={() => {
+                      goToUnit(unit.id);
+                      closeDrawer(false);
+                    }}
+                  >
+                    <span className="toc-index">{originalIndex + 1}.</span>
+                    <span className="toc-main">
+                      <span className="toc-title">{unit.location}</span>
+                      {summary && summary.total > 0 && (
+                        <span className="toc-badges">
+                          {summary.essential > 0 && (
+                            <span className="toc-badge badge-essential">{summary.essential} essential</span>
+                          )}
+                          {summary.useful > 0 && (
+                            <span className="toc-badge badge-useful">{summary.useful} useful</span>
+                          )}
+                          {summary.essential === 0 && summary.useful === 0 && summary.optional > 0 && (
+                            <span className="toc-badge badge-optional">{summary.optional} optional</span>
+                          )}
+                          {summary.saved > 0 && (
+                            <span className="toc-badge badge-saved">{summary.saved} saved</span>
+                          )}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </aside>
+      )}
+
+      {openDrawer === 'notes' && (
+        <aside
+          id="reader-notes-drawer"
+          className="reader-drawer drawer-right"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Notes for ${readerBook.title}`}
+        >
+          <div className="reader-drawer-head">
+            <div>
+              <h2>Your notes</h2>
+              <p className="field-hint" style={{ margin: 0 }}>{readerBook.title}</p>
+            </div>
+            <button type="button" className="reader-bar-btn" aria-label="Close notes" onClick={() => closeDrawer(true)}>
+              <XIcon size={17} aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="reader-notes-body">
+            <label className="sr-only" htmlFor="reader-notes">Your notes on {readerBook.title}</label>
+            <textarea
+              id="reader-notes"
+              className="notes-textarea reader-notes-textarea"
+              placeholder={`Write notes for ${readerBook.title}…`}
+              value={notes}
+              onChange={event => changeNotes(event.target.value)}
+            />
+            <div className="actions" style={{ justifyContent: 'space-between' }}>
+              <span className="field-hint" role="status" style={{ margin: 0 }}>{noteStatus}</span>
+              <button type="button" className="btn-ghost" onClick={retrySave}>Retry save</button>
+            </div>
+          </div>
+        </aside>
+      )}
+    </div>
+  );
+}

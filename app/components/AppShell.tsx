@@ -3,6 +3,8 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { BookOpenIcon, BookOpenTextIcon, BooksIcon, SparkleIcon, ArrowRightIcon } from '@phosphor-icons/react';
 import { AppearanceControl } from './AppearanceControl';
+import { BookReaderView } from './BookReaderView';
+import { clothClass } from './book-api';
 import { useStudy, viewLabels, type AppView } from './StudyProvider';
 
 const destinations: { id: AppView; label: string }[] = [
@@ -18,16 +20,35 @@ function NavIcon({ id }: { id: AppView }) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { view, studyTab, navigation, navigate, dueCards, completedCount } = useStudy();
+  const {
+    view,
+    studyTab,
+    navigation,
+    navigate,
+    studyBooks,
+    booksMode,
+    selectedBookIds,
+    includeStarter,
+    openBookInStudy,
+    readerBookId,
+    dueCards,
+    scopedDueCards,
+    completedCount,
+  } = useStudy();
   const contentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (readerBookId) return;
     document.title = `Commonplace | ${viewLabels[view]}`;
     if (navigation > 0) {
       contentRef.current?.querySelector<HTMLElement>(`[data-view="${view}"] h1`)?.focus();
       window.scrollTo(0, 0);
     }
-  }, [view, navigation]);
+  }, [view, navigation, readerBookId]);
+
+  if (readerBookId) {
+    return <BookReaderView />;
+  }
 
   const tabLabel = studyTab === 'read' ? 'Reading & Notes' : studyTab === 'practice' ? 'Practice' : 'Review Queue';
 
@@ -59,30 +80,57 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <div className="sidebar-section">
           <p className="sidebar-label">On your desk</p>
-          <div className="desk-card">
-            <div className="desk-card-head">
-              <strong>Database indexing</strong>
-              <span>{completedCount} / 5</span>
+          {studyBooks.length > 0 && (
+            <div className="desk-card">
+              <div className="desk-card-head">
+                <strong>Your books</strong>
+                <span>{studyBooks.length} ready</span>
+              </div>
+              <div className="desk-book-list">
+                {studyBooks.slice(0, 4).map(book => {
+                  const focused = view === 'study' && booksMode === 'custom' && selectedBookIds.includes(book.id);
+                  return (
+                    <button
+                      key={book.id}
+                      type="button"
+                      className={`desk-book-btn${focused ? ' active' : ''}`}
+                      onClick={() => openBookInStudy(book.id, 'read')}
+                    >
+                      <span className={`scope-dot ${clothClass(book.id)}`} aria-hidden="true" />
+                      <span className="desk-book-title">{book.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div
-              className="progress-track"
-              role="progressbar"
-              aria-label="Indexing activities completed"
-              aria-valuemin={0}
-              aria-valuemax={5}
-              aria-valuenow={completedCount}
-            >
-              <div className="progress-fill" style={{ width: `${(completedCount / 5) * 100}%` }} />
+          )}
+
+          {includeStarter && (
+            <div className="desk-card">
+              <div className="desk-card-head">
+                <strong>Database indexing</strong>
+                <span>{completedCount} / 5</span>
+              </div>
+              <div
+                className="progress-track"
+                role="progressbar"
+                aria-label="Indexing activities completed"
+                aria-valuemin={0}
+                aria-valuemax={5}
+                aria-valuenow={completedCount}
+              >
+                <div className="progress-fill" style={{ width: `${(completedCount / 5) * 100}%` }} />
+              </div>
+              <button type="button" className="desk-quick-link" onClick={() => navigate('study', 'read')}>
+                Continue reading <ArrowRightIcon size={14} aria-hidden="true" />
+              </button>
             </div>
-            <button type="button" className="desk-quick-link" onClick={() => navigate('study', 'read')}>
-              Continue reading <ArrowRightIcon size={14} aria-hidden="true" />
-            </button>
-          </div>
+          )}
 
           <div className="desk-card">
             <div className="desk-card-head">
               <strong>Review queue</strong>
-              <span>{dueCards.length} {dueCards.length === 1 ? 'card' : 'cards'} due</span>
+              <span>{scopedDueCards.length} {scopedDueCards.length === 1 ? 'card' : 'cards'} due</span>
             </div>
             <button type="button" className="desk-quick-link" onClick={() => navigate('study', 'review')}>
               Open review queue <ArrowRightIcon size={14} aria-hidden="true" />

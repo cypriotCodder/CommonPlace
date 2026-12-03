@@ -267,7 +267,8 @@ test('direct Gemini API, direct Claude API (2-stage tiered & single), and option
   const env = {
     ...process.env,
     DATABASE_URL: `file:${dbPath}`,
-    NEXT_DIST_DIR: '.next-ai-provider-tests',
+    COMMONPLACE_DIST_DIR: '.next-ai-provider-tests',
+    NEXT_TELEMETRY_DISABLED: '1',
     GEMINI_API_KEY: gemini.apiKey,
     GEMINI_API_BASE_URL: gemini.baseUrl,
     ANTHROPIC_API_KEY: claude.apiKey,
@@ -346,7 +347,7 @@ test('direct Gemini API, direct Claude API (2-stage tiered & single), and option
     assert.ok(preview.totalChunks >= 1);
     assert.ok(preview.tiered.discoveryCallsTotal >= 1);
     assert.equal(preview.tiered.ideasPerCall, 2);
-    assert.equal(preview.tiered.ideasPerStep, 12);
+    assert.equal(preview.tiered.ideasPerStep, 24);
 
     // 2. Default direct provider (Gemini) runs 2-stage tiered workflow: Stage 1 fast discovery + cross-book ranking.
     gemini.setMode('multi-candidate');
@@ -427,6 +428,17 @@ test('direct Gemini API, direct Claude API (2-stage tiered & single), and option
     const studyState = await (await fetch(`${origin}/api/study`)).json();
     assert.equal(studyState.cards.some(card => card.id === `book-review:${materialId}`), true);
 
+    // Book reading guide surfaces ALL discoveries from the latest AI run (including unselected & accepted flags).
+    const guideRes = await fetch(`${origin}/api/books/${bookId}/guide`);
+    assert.equal(guideRes.status, 200);
+    const guide = await guideRes.json();
+    assert.equal(guide.runId, claudeRunId);
+    assert.ok(guide.items.length >= ai.discoveries.length);
+    const acceptedGuideItem = guide.items.find(item => item.materialId === materialId);
+    assert.ok(acceptedGuideItem && acceptedGuideItem.accepted === true && acceptedGuideItem.priority === 'essential');
+    assert.equal(guide.items.some(item => item.source === 'discovery' && item.selected === false), true);
+    assert.equal((await fetch(`${origin}/api/books/00000000-0000-4000-8000-000000000000/guide`)).status, 404);
+
     // 4. Explicit single-stage mode still works on Gemini and n8n fallback stays single-stage.
     gemini.setMode('valid');
     res = await send('/api/ai/runs', 'POST', { bookId, consent: true, provider: 'gemini', preset: 'deep', mode: 'single' });
@@ -459,6 +471,8 @@ test('direct Gemini API, direct Claude API (2-stage tiered & single), and option
     assert.equal(ai.run.status, 'failed');
     assert.equal(claude.calls.length, claudeCallsBefore + 1, 'provider errors must not silently retry');
     assert.equal(ai.run.error.includes(claude.apiKey), false, 'error message must never leak API key');
+    const guideAfterFail = await (await fetch(`${origin}/api/books/${bookId}/guide`)).json();
+    assert.ok(guideAfterFail.runId && guideAfterFail.items.length >= 1, 'empty or failed runs must not erase existing reading guide');
 
     // 6. Cheap-model preset recommender enforces consent, uses fast tier, respects Anthropic schema rules, and never retries on error.
     assert.equal((await send('/api/ai/recommend', 'POST', { bookId, provider: 'gemini', consent: false })).status, 400);

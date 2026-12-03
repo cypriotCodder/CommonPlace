@@ -50,6 +50,7 @@ model Book {
   total Int @default(0)
   error String?
   keepPassages Boolean?
+  notes String @default("")
   createdAt DateTime @default(now())
   units TextUnit[]
   passages Passage[]

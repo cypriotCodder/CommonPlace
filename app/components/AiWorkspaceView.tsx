@@ -266,7 +266,7 @@ function DiscoveryRow({ discovery, bookId, bookTitle, disabled, onToggle }: {
 }
 
 export function AiWorkspaceView() {
-  const { view, activeBookId, setActiveBookId, navigate } = useStudy();
+  const { view, activeBookId, setActiveBookId, navigate, openBookInStudy } = useStudy();
   const [books, setBooks] = useState<LibraryBook[]>([]);
   const [config, setConfig] = useState<AiConfig | null>(null);
   const [preview, setPreview] = useState<AiPreview | null>(null);
@@ -420,13 +420,17 @@ export function AiWorkspaceView() {
         selectedRunRef.current = created.id;
         setSelectedRun(created.id);
       } else if (kind === 'generate') {
-        await bookApi(`/api/ai/runs/${selectedRun}`, jsonOptions('POST', {
+        const targetRunId = selectedRunRef.current || selectedRun || page?.run.id;
+        if (!targetRunId) return;
+        await bookApi(`/api/ai/runs/${targetRunId}`, jsonOptions('POST', {
           action: 'generate',
           consent: stage2Consent,
           ...target,
         }));
       } else {
-        await bookApi(`/api/ai/runs/${selectedRun}`, jsonOptions('POST', {
+        const targetRunId = selectedRunRef.current || selectedRun || page?.run.id;
+        if (!targetRunId) return;
+        await bookApi(`/api/ai/runs/${targetRunId}`, jsonOptions('POST', {
           action: kind,
           ...(kind === 'continue' ? { consent: stage1Consent, ...target } : {}),
         }));
@@ -475,7 +479,7 @@ export function AiWorkspaceView() {
   const generatedDiscoveriesCount = discoveries.filter(item => item.status === 'generated').length;
 
   const ideasPerCall = preview?.tiered?.ideasPerCall ?? 2;
-  const ideasPerStep = preview?.tiered?.ideasPerStep ?? 12;
+  const ideasPerStep = preview?.tiered?.ideasPerStep ?? 24;
   const nextStage2Ideas = Math.min(pendingSelectedCount, ideasPerStep);
   const nextStage2Calls = Math.ceil(nextStage2Ideas / ideasPerCall);
   const totalStage2Calls = Math.ceil(pendingSelectedCount / ideasPerCall);
@@ -612,7 +616,7 @@ export function AiWorkspaceView() {
 
             {showTieredControls && preview?.tiered && activeProvider && (
               <p className="field-hint" style={{ marginBottom: 14 }}>
-                <strong>Stage 1 (Fast discovery):</strong> {preview.totalChunks} text chunks · approximately {preview.tiered.discoveryCallsTotal} fast model calls with {fastLabel} (up to {preview.tiered.discoveryChunksPerStep} chunks / {preview.tiered.discoveryCallsPerStep} calls per step, plus 1 compact cross-book ranking pass when more than 3 ideas are found). First step: ~{preview.tiered.discoveryCharsPerStep.toLocaleString()} characters.
+                <strong>Stage 1 (Fast discovery):</strong> {preview.totalChunks} text chunks · approximately {preview.tiered.discoveryCallsTotal} fast model calls with {fastLabel} (up to {preview.tiered.discoveryChunksPerStep} chunks / {preview.tiered.discoveryCallsPerStep} calls per step, plus 1 compact cross-book ranking pass when more than 3 ideas are found). You can pause anytime.
               </p>
             )}
 
@@ -642,31 +646,32 @@ export function AiWorkspaceView() {
             )}
 
             <div className="actions">
+              {canContinueStage1 && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={!config?.configured || !stage1Consent || busy || recommending}
+                  onClick={() => runAction('continue')}
+                >
+                  <PlayIcon size={15} weight="fill" aria-hidden="true" />
+                  <span>{busy ? 'Working…' : 'Continue Stage 1 discovery'}</span>
+                </button>
+              )}
               <button
                 type="button"
-                className="btn"
+                className={canContinueStage1 ? 'btn btn-secondary' : 'btn'}
                 disabled={!config?.configured || !stage1Consent || busy || running || recommending}
                 onClick={() => runAction('start')}
               >
-                <PlayIcon size={15} weight="fill" aria-hidden="true" />
+                {!canContinueStage1 && <PlayIcon size={15} weight="fill" aria-hidden="true" />}
                 <span>
                   {busy
                     ? 'Working…'
                     : showTieredControls
-                      ? 'Start Stage 1 discovery'
+                      ? (canContinueStage1 ? 'Start fresh discovery' : 'Start Stage 1 discovery')
                       : 'Start new book analysis'}
                 </span>
               </button>
-              {canContinueStage1 && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={!config?.configured || !stage1Consent || busy || recommending}
-                  onClick={() => runAction('continue')}
-                >
-                  Continue Stage 1 discovery
-                </button>
-              )}
               {canContinueSingle && (
                 <button
                   type="button"
@@ -734,6 +739,11 @@ export function AiWorkspaceView() {
                       · {page.run.nextChunk} / {page.run.totalChunks} chunks scanned · {discoveries.length} verified {discoveries.length === 1 ? 'idea' : 'ideas'}
                     </p>
                     <progress className="progress-native" max={page.run.totalChunks || 1} value={page.run.nextChunk} aria-label="Stage 1 discovery progress" />
+                    {canContinueStage1 && !page.run.error && (
+                      <p className="field-hint" style={{ marginTop: 6 }}>
+                        Paused at {page.run.nextChunk} of {page.run.totalChunks} chunks ({page.run.totalChunks - page.run.nextChunk} remaining). Check the Stage 1 consent box above and click <strong>Continue Stage 1 discovery</strong> to scan the rest of the book.
+                      </p>
+                    )}
                     {(page.run.stage === 'generating' || page.run.targetCount > 0) && (
                       <>
                         <p className="field-hint" style={{ marginTop: 6 }}>
@@ -939,7 +949,7 @@ export function AiWorkspaceView() {
                   bookId={book.id}
                   bookTitle={book.title}
                   onDone={() => refreshBookAi(book.id)}
-                  onOpenStudy={() => navigate('study', 'practice')}
+                  onOpenStudy={() => openBookInStudy(book.id, 'practice')}
                 />
               ))}
 

@@ -9,7 +9,34 @@ export interface LibraryBook {
   error: string | null;
   _count: { units: number; passages: number };
 }
+export interface BookUnitSummary { id: string; ordinal: number; location: string }
 export interface SourceUnit { id: string; bookId: string; location: string; text: string }
+export type BookGuidePriority = 'essential' | 'useful' | 'optional' | 'saved';
+export interface BookGuideItem {
+  id: string;
+  source: 'discovery' | 'suggestion' | 'passage';
+  unitId: string;
+  start: number;
+  end: number;
+  quote: string;
+  title: string;
+  reason: string;
+  priority: BookGuidePriority;
+  rank: number;
+  selected: boolean;
+  accepted: boolean;
+  materialId: string | null;
+}
+export interface BookReadingGuide {
+  bookId: string;
+  runId: string | null;
+  runMode: string | null;
+  runStage: string | null;
+  runStatus: string | null;
+  scannedChunks: number;
+  totalChunks: number;
+  items: BookGuideItem[];
+}
 export interface SavedPassage {
   id: string; quote: string; title: string; author: string; location: string;
   bookId: string | null; unitId: string | null;

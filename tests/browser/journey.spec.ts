@@ -29,6 +29,10 @@ test('keyboard study journey, save failure recovery, and review scheduling', asy
   const note = `A ${test.info().project.name} note that must survive an error.`;
 
   await open(page);
+  const existingBooks = await page.request.get('/api/books');
+  for (const book of await existingBooks.json()) {
+    await page.request.delete(`/api/books/${book.id}`, { headers: { Origin: new URL(page.url()).origin }, data: { keepPassages: false } });
+  }
   for (const cardId of ['index-purpose', 'index-vs-scan', 'index-cost']) {
     await page.request.post('/api/study', { headers: { Origin: new URL(page.url()).origin }, data: { type: 'review', cardId, outcome: 'again' } });
   }
@@ -122,7 +126,7 @@ test('library visual shelf import, keyboard selection, exact saved passage, and 
   await page.getByLabel('Title (optional)', { exact: true }).fill(title);
   await page.getByRole('button', { name: 'Import book', exact: true }).click();
 
-  const tile = page.getByRole('button', { name: new RegExp(title) });
+  const tile = page.locator('.shelf-grid').getByRole('button', { name: new RegExp(title) });
   await expect(tile).toContainText('2 sections');
   await expect(page.getByRole('searchbox', { name: 'Search inside this book' })).toBeVisible();
   await page.getByRole('searchbox', { name: 'Search inside this book' }).fill('index');

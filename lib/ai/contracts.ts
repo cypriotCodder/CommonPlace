@@ -92,11 +92,11 @@ export const generationLimits = {
   approved: 200,
   runsPerBook: 100,
   discoveryBatchChunks: 4,
-  discoverySegmentChunks: 24,
+  discoverySegmentChunks: 200,
   discoveryCandidatesPerBatch: 4,
   maxDiscoveries: 200,
   rankingMinDiscoveries: 4,
   generateBatchIdeas: 2,
-  generateSegmentIdeas: 12,
+  generateSegmentIdeas: 24,
   contextRadiusChars: 1200,
 } as const;

@@ -1,26 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { MagnifyingGlassIcon, PlusIcon, SparkleIcon, XIcon } from '@phosphor-icons/react';
+import { BookOpenIcon, MagnifyingGlassIcon, PlusIcon, SparkleIcon, XIcon } from '@phosphor-icons/react';
 import type { LibraryBook, SourceUnit } from '../../lib/book-types';
-import { bookApi, errorMessage, jsonOptions, passagesChanged } from './book-api';
+import { bookApi, clothClass, errorMessage, jsonOptions, passagesChanged } from './book-api';
 import { useStudy } from './StudyProvider';
 
 type SearchResult = { id: string; location: string; snippet: string };
 type Selection = { start: number; end: number; quote: string };
-
-function clothClass(id: string) {
-  let hash = 0;
-  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-  return `cloth-${hash % 6}`;
-}
 
 function booksChanged() {
   window.dispatchEvent(new Event('commonplace:books-changed'));
 }
 
 export function LibraryView() {
-  const { view, activeBookId, setActiveBookId, openBookInWorkspace } = useStudy();
+  const { view, activeBookId, setActiveBookId, openBookInWorkspace, openBookInStudy } = useStudy();
   const [books, setBooks] = useState<LibraryBook[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [filterQuery, setFilterQuery] = useState('');
@@ -39,6 +33,7 @@ export function LibraryView() {
   const [keepPassages, setKeepPassages] = useState(true);
 
   const sourceRef = useRef<HTMLTextAreaElement>(null);
+  const focusSourceQuery = useRef<string | null>(null);
   const requestVersion = useRef(0);
   const trackedImport = useRef<string | null>(null);
 
@@ -145,6 +140,18 @@ export function LibraryView() {
     }
   }
 
+  useEffect(() => {
+    if (!source || focusSourceQuery.current === null) return;
+    const needle = focusSourceQuery.current;
+    focusSourceQuery.current = null;
+    const field = sourceRef.current;
+    if (!field) return;
+    field.scrollIntoView({ block: 'center' });
+    field.focus();
+    const index = needle ? source.text.toLowerCase().indexOf(needle) : -1;
+    if (index >= 0) field.setSelectionRange(index, index + needle.length);
+  }, [source]);
+
   async function openSource(unitId: string) {
     if (!book) return;
     const version = ++requestVersion.current;
@@ -154,17 +161,8 @@ export function LibraryView() {
     try {
       const unit = await bookApi<SourceUnit>(`/api/books/${book.id}/units/${unitId}`);
       if (version !== requestVersion.current) return;
+      focusSourceQuery.current = searchQuery.trim().toLowerCase();
       setSource(unit);
-      requestAnimationFrame(() => {
-        const field = sourceRef.current;
-        if (field) {
-          field.scrollIntoView({ block: 'center' });
-          field.focus();
-          const needle = searchQuery.trim().toLowerCase();
-          const index = needle ? unit.text.toLowerCase().indexOf(needle) : -1;
-          if (index >= 0) field.setSelectionRange(index, index + needle.length);
-        }
-      });
     } catch (err) {
       if (version === requestVersion.current) setError(errorMessage(err));
     } finally {
@@ -411,10 +409,16 @@ export function LibraryView() {
             </div>
             <div className="actions">
               {book.status === 'ready' && (
-                <button type="button" className="btn" onClick={() => openBookInWorkspace(book.id)}>
-                  <SparkleIcon size={16} aria-hidden="true" />
-                  <span>Analyze in AI Workspace</span>
-                </button>
+                <>
+                  <button type="button" className="btn" onClick={() => openBookInStudy(book.id, 'read')}>
+                    <BookOpenIcon size={16} aria-hidden="true" />
+                    <span>Study this book</span>
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => openBookInWorkspace(book.id)}>
+                    <SparkleIcon size={16} aria-hidden="true" />
+                    <span>Analyze in AI Workspace</span>
+                  </button>
+                </>
               )}
               <button type="button" className="btn btn-secondary" onClick={() => selectBook(null)}>Close</button>
             </div>
