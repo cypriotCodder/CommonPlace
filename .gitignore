@@ -12,3 +12,6 @@ test-results/
 
 # Local design verification captures
 .impeccable/review/
+
+# Local desktop app build output
+/dist/

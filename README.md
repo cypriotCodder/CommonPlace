@@ -6,6 +6,10 @@ Commonplace is a local, single-user study app. Database indexing is the first co
 
 Use Node.js **22.13 or newer** and npm. Run `npm install`, then `npm run dev`, and open http://127.0.0.1:3000. Stop the server with Ctrl+C. Startup creates the local database when absent and applies pending SQLite migrations. For production mode, run `npm run build`, then `npm start`. Both servers bind to loopback.
 
+### macOS desktop app (`Commonplace.app`)
+
+On macOS (Apple Silicon / Intel with Xcode Command Line Tools), run `npm run mac:install` to build and install a standalone native `Commonplace.app` into `~/Applications/Commonplace.app` (searchable in Spotlight and pinnable to the Dock). Launching the app automatically starts the local Next.js server on `127.0.0.1` (or attaches to an already-running `npm run dev` on port 3000) inside a native `WKWebView` window, and quitting (`⌘Q` or closing the window) stops any server it started. To use a custom app icon, save a `1024×1024` PNG to `assets/app-icon.png` and run `npm run mac:icon` (opaque square images are automatically framed inside a macOS squircle).
+
 `npm run check` runs lint, type generation/type checking, extraction and API tests, Chromium/WebKit browser tests, and the production build. Before the first browser test, run `npx playwright install chromium webkit`. Individual commands are `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:e2e`, and `npm run build`.
 
 Tests use authored small PDF/EPUB fixtures, temporary databases, and separate local servers and compilation directories. They do not write to your study database. Browser coverage includes keyboard actions, save-error recovery, exact passage persistence, automated accessibility scans, reduced motion, and layouts down to 320 CSS pixels. See [the verification record](docs/verification.md) for evidence and testing limits.

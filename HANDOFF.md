@@ -15,12 +15,16 @@ Commonplace is a local, single-user Next.js + React + TypeScript + SQLite (Prism
 1. **Committed & pushed navigation, reading position, Library status, and AI Workspace card-grid redesign (`9c2d9be`, pushed to `origin/main`):**
    - Persistent `Book.lastUnitId`, URL query-param history sync + browser Back/Forward, direct chapter/highlight deep-links, Library at-a-glance status strip & `Continue reading`, and the redesigned AI Workspace with Next Action bar, Ideas/Drafts card grids, and slide-over detail/review drawers.
 
-2. **Direct on-page Book Reader highlighting, chapter read state, Quick Switcher, and Review shortcuts — committed & pushed:**
+2. **Direct on-page Book Reader highlighting, chapter read state, Quick Switcher, and Review shortcuts — committed & pushed (`055b68d`):**
    - **Direct on-page text highlighting (`lib/reading-highlights.ts`, `app/components/BookReaderView.tsx`):** Rendered prose segments carry exact `data-seg-start` / `data-seg-end` offsets; selecting text directly on the page opens a viewport-clamped floating `role="toolbar"` (`focusgroup="toolbar wrap"` + roving-tabindex fallback) with **Save passage** (immediate verified save + instant highlight on the page) and **Add to notes** (appends formatted blockquote + chapter attribution and opens the Notes drawer), while keeping the keyboard `<textarea>` clipper disclosure as fallback.
    - **Mark chapters read (`20261204120000_unit_read_state`, `app/api/books/[id]/units/[unitId]/route.ts`, `lib/books.ts`, `BookReaderView.tsx`, `LibraryView.tsx`):** Added nullable `TextUnit.readAt`, `PATCH /api/books/[id]/units/[unitId]`, `readUnitsCount` in `GET /api/books`, chapter header `Mark read` / `Read` toggle, footer `Mark read & next` action, Chapters drawer checkmarks & read count, and Library `X / N read` status pill.
    - **Quick Switcher (`app/components/QuickSwitcher.tsx`, `app/components/AppShell.tsx`):** Native `<dialog closedby="any">` (with pointer-outside light-dismiss fallback for WebKit and `overscroll-behavior: contain`) triggered globally by `⌘K` / `Ctrl+K` or top-bar **Jump** buttons (including inside Book Reader) to filter and jump straight to destinations, books, or chapters of the active book.
    - **Review Queue keyboard shortcuts (`app/components/StudyReview.tsx`):** `Space` reveals the answer (when focus is outside form controls/other buttons), `1` triggers *Review again*, and `2` triggers *I feel confident*, paired with accessible decorative `<kbd>` cues.
    - Updated `DESIGN.md` and `README.md`.
+
+3. **Native macOS desktop app (`Commonplace.app`), custom icon, coded splash animation, and cache cleanup — committed & pushed:**
+   - **Native Swift `WKWebView` wrapper (`macos/CommonplaceApp.swift`):** Standalone macOS window with standard Edit/View/Window menus, native PDF/EPUB file picker, `⌘K` passthrough, automatic SQLite migration + loopback Next.js startup (or reuse of running `npm run dev` on port `3000`), clean server shutdown on quit, and a dual-layer coded SVG/CSS opening-book splash screen animation with reduced-motion compliance and smooth cross-fade handoff.
+   - **App icon & build scripts (`macos/render-icon.swift`, `scripts/build-mac-app.mjs`, `assets/app-icon.png`, `app/icon.png`, `app/apple-icon.png`):** Installed to `~/Applications/Commonplace.app` (`2.6 MB`) with Retina `AppIcon.icns`, `npm run mac:install` / `npm run mac:icon` / `npm run clean:caches`, and automatic cleanup of `.next/cache` and `dist/` after install.
 
 ## Fresh verification results (4 December 2026)
 

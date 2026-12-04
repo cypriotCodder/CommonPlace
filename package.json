@@ -15,7 +15,11 @@
     "test:e2e": "playwright test",
     "check": "npm run lint && npm run typecheck && npm test && npm run test:e2e && npm run build",
     "workflow:n8n": "node scripts/build-n8n-workflow.mjs",
-    "n8n:check": "node scripts/check-n8n-webhook.mjs"
+    "n8n:check": "node scripts/check-n8n-webhook.mjs",
+    "mac:build": "node scripts/build-mac-app.mjs",
+    "mac:install": "node scripts/build-mac-app.mjs --install",
+    "mac:icon": "node scripts/build-mac-app.mjs --skip-next-build --install",
+    "clean:caches": "rm -rf .next/cache .next-api-tests .next-ai-provider-tests .next-browser-tests dist"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
