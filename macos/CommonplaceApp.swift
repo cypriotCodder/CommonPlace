@@ -296,19 +296,25 @@ final class CommonplaceDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     let container = NSView(frame: rect)
     container.wantsLayer = true
 
+    let canvasColor = NSColor(name: nil) { appearance in
+      appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        ? NSColor(srgbRed: 0.082, green: 0.082, blue: 0.086, alpha: 1.0)
+        : NSColor(srgbRed: 0.965, green: 0.961, blue: 0.945, alpha: 1.0)
+    }
+
     webView = WKWebView(frame: container.bounds, configuration: config)
     webView.autoresizingMask = [.width, .height]
     webView.navigationDelegate = self
     webView.uiDelegate = self
     webView.allowsBackForwardNavigationGestures = true
-    webView.setValue(false, forKey: "drawsBackground")
+    webView.underPageBackgroundColor = canvasColor
     container.addSubview(webView)
 
     let splashConfig = WKWebViewConfiguration()
     let splash = WKWebView(frame: container.bounds, configuration: splashConfig)
     splash.autoresizingMask = [.width, .height]
     splash.wantsLayer = true
-    splash.setValue(false, forKey: "drawsBackground")
+    splash.underPageBackgroundColor = canvasColor
     container.addSubview(splash, positioned: .above, relativeTo: webView)
     self.splashWebView = splash
 
@@ -324,11 +330,7 @@ final class CommonplaceDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     window.setFrameAutosaveName("CommonplaceMainWindow")
     window.delegate = self
     window.contentView = container
-    window.backgroundColor = NSColor(name: nil) { appearance in
-      appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        ? NSColor(srgbRed: 0.086, green: 0.090, blue: 0.094, alpha: 1.0)
-        : NSColor(srgbRed: 0.961, green: 0.961, blue: 0.949, alpha: 1.0)
-    }
+    window.backgroundColor = canvasColor
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
   }
@@ -427,11 +429,11 @@ final class CommonplaceDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
       <style>
         :root {
           color-scheme: light dark;
-          --bg: #f5f5f2;
-          --bg-glow: rgba(37, 90, 73, 0.06);
-          --ink: #1d211f;
-          --muted: #646c67;
-          --accent: #255a49;
+          --bg: #f6f5f1;
+          --bg-glow: rgba(186, 114, 24, 0.08);
+          --ink: #1c1917;
+          --muted: #5c554c;
+          --accent: #9a5209;
           --cover-top: #eee2ce;
           --cover-bot: #dfd0b6;
           --cover-border: #c9b597;
@@ -441,16 +443,16 @@ final class CommonplaceDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
           --sprig: #7c5425;
           --ribbon-top: #f2a11d;
           --ribbon-bot: #d47b08;
-          --track: rgba(29, 33, 31, 0.10);
-          --shadow: rgba(34, 28, 20, 0.18);
+          --track: rgba(28, 25, 23, 0.10);
+          --shadow: rgba(34, 26, 18, 0.18);
         }
         @media (prefers-color-scheme: dark) {
           :root {
-            --bg: #161718;
-            --bg-glow: rgba(114, 189, 163, 0.08);
-            --ink: #e8e6e0;
-            --muted: #9a9890;
-            --accent: #72bda3;
+            --bg: #151516;
+            --bg-glow: rgba(232, 163, 58, 0.08);
+            --ink: #efede8;
+            --muted: #a39f96;
+            --accent: #e8a33a;
             --cover-top: #322d26;
             --cover-bot: #25211c;
             --cover-border: #484036;

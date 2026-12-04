@@ -345,15 +345,28 @@ export function BookReaderView() {
       frame = requestAnimationFrame(updateInlineSelection);
     };
     document.addEventListener('selectionchange', schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('selectionchange', schedule);
+    };
+  }, [openDrawer, readerUnit, updateInlineSelection]);
+
+  const hasInlineSelection = inlineSelection !== null;
+  useEffect(() => {
+    if (!hasInlineSelection || !readerUnit || openDrawer) return;
+    let frame = 0;
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(updateInlineSelection);
+    };
     window.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', schedule, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
-      document.removeEventListener('selectionchange', schedule);
       window.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
     };
-  }, [openDrawer, readerUnit, updateInlineSelection]);
+  }, [hasInlineSelection, openDrawer, readerUnit, updateInlineSelection]);
 
   // Roving tabindex fallback for role="toolbar" when native focusgroup is unsupported.
   useEffect(() => {

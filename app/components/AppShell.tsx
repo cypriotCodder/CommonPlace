@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type ReactNode } from 'react';
-import { BookOpenIcon, BookOpenTextIcon, BooksIcon, MagnifyingGlassIcon, SparkleIcon, ArrowRightIcon } from '@phosphor-icons/react';
+import { BookOpenIcon, BooksIcon, MagnifyingGlassIcon, SparkleIcon, ArrowRightIcon } from '@phosphor-icons/react';
 import { AppearanceControl } from './AppearanceControl';
 import { BookReaderView } from './BookReaderView';
 import { QuickSwitcher } from './QuickSwitcher';
@@ -63,7 +63,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className="app-sidebar" aria-label="Workspace">
         <div className="app-brand">
           <span className="app-brand-mark" aria-hidden="true">
-            <BookOpenTextIcon size={18} weight="bold" />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/icon.png" alt="" width={30} height={30} className="app-brand-icon" />
           </span>
           <span>Commonplace</span>
         </div>

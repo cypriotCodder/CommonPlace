@@ -12,14 +12,14 @@ Commonplace should feel like opening a calm, well-lit book on a quiet desk: neve
 
 ## Foundations
 
-### Color tokens (`app/globals.css`)
+### Color tokens & macOS glass depth (`app/globals.css`)
 
-All color palettes maintain WCAG 2.2 AA contrast (≥ 4.5:1 for text, ≥ 3:1 for UI boundaries) and adapt native browser controls via `<meta name="color-scheme" content="light dark">`, `:root { color-scheme: light dark }`, and `accent-color`.
+All color palettes maintain WCAG 2.2 AA contrast (≥ 4.5:1 for text, ≥ 3:1 for UI boundaries), adapt native browser controls via `<meta name="color-scheme" content="light dark">`, `:root { color-scheme: light dark }`, and `accent-color`, and pair native macOS frosted glass chrome (`backdrop-filter: saturate(180%) blur(...)` with specular top edges and `prefers-reduced-transparency` opaque fallbacks) with recessed input/segment wells and warm umber-tinted elevation shadows. The accent color is calibrated to match the linen book app icon's burnished amber satin ribbon.
 
-- **Light (soft daylight):** canvas `#f5f5f2`, sidebar `#eeede7`, paper surface `#fcfcfa`, primary ink `#1d211f`, reading ink `#2b302d`, muted `#58605b`, accent `#255a49`.
-- **Sepia (warm book paper):** canvas `#efe7d6`, sidebar `#e7dec9`, paper surface `#f8f2e4`, primary ink `#2c231a`, reading ink `#3b2f23`, muted `#615342`, accent `#704922`.
-- **Dark (low-glare charcoal):** canvas `#161718`, sidebar `#1c1e20`, paper surface `#202224`, primary ink `#e8e6e0`, reading ink `#d5d2ca`, muted `#9e9d96`, accent `#72bda3`.
-- **Feedback:** Calm sage tones for confirmation (`--ok-*`) and warm amber tones for corrections/errors (`--warn-*`), always paired with text headings rather than color alone.
+- **Light (Paper Studio alabaster):** canvas `#f6f5f1`, sidebar `#efede7`, paper surface `#fdfcf9`, primary ink `#1c1917`, reading ink `#2b2723`, muted `#5c554c`, burnished amber accent `#9a5209`.
+- **Sepia (archival linen):** canvas `#eee5d4`, sidebar `#e6dbc7`, paper surface `#f7f0e2`, primary ink `#2a2016`, reading ink `#382b1e`, muted `#5e4e3b`, warm cognac-amber accent `#854508`.
+- **Dark (macOS charcoal studio):** canvas `#151516`, sidebar `#1b1b1d`, paper surface `#1f1f21`, primary ink `#efede8`, reading ink `#dad6ce`, muted `#a39f96`, luminous satin-amber accent `#e8a33a`.
+- **Feedback:** Botanical sage tones for confirmation (`--ok-*`) and warm amber tones for corrections/errors (`--warn-*`), always paired with text headings rather than color alone.
 
 ### Typography
 

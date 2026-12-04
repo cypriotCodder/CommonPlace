@@ -22,9 +22,13 @@ Commonplace is a local, single-user Next.js + React + TypeScript + SQLite (Prism
    - **Review Queue keyboard shortcuts (`app/components/StudyReview.tsx`):** `Space` reveals the answer (when focus is outside form controls/other buttons), `1` triggers *Review again*, and `2` triggers *I feel confident*, paired with accessible decorative `<kbd>` cues.
    - Updated `DESIGN.md` and `README.md`.
 
-3. **Native macOS desktop app (`Commonplace.app`), custom icon, coded splash animation, and cache cleanup — committed & pushed:**
+3. **Native macOS desktop app (`Commonplace.app`), custom icon, coded splash animation, and cache cleanup — committed & pushed (`cbd19c4`):**
    - **Native Swift `WKWebView` wrapper (`macos/CommonplaceApp.swift`):** Standalone macOS window with standard Edit/View/Window menus, native PDF/EPUB file picker, `⌘K` passthrough, automatic SQLite migration + loopback Next.js startup (or reuse of running `npm run dev` on port `3000`), clean server shutdown on quit, and a dual-layer coded SVG/CSS opening-book splash screen animation with reduced-motion compliance and smooth cross-fade handoff.
    - **App icon & build scripts (`macos/render-icon.swift`, `scripts/build-mac-app.mjs`, `assets/app-icon.png`, `app/icon.png`, `app/apple-icon.png`):** Installed to `~/Applications/Commonplace.app` (`2.6 MB`) with Retina `AppIcon.icns`, `npm run mac:install` / `npm run mac:icon` / `npm run clean:caches`, and automatic cleanup of `.next/cache` and `dist/` after install.
+
+4. **Paper Studio icon-matched UI redesign & macOS scroll/overscroll performance — committed & pushed:**
+   - **Icon-matched Apple Books / Paper Studio themes (`app/globals.css`, `DESIGN.md`, `AppShell.tsx`, `macos/CommonplaceApp.swift`):** Retuned Light (alabaster `#f6f5f1` / `#fdfcf9` + burnished amber `#9a5209`), Sepia (`#eee5d4` / `#f7f0e2` + `#854508`), and Dark (charcoal `#151516` / `#1f1f21` + luminous satin amber `#e8a33a`) with WCAG 2.2 AA contrast, native macOS frosted glass overlays, recessed wells, tactile book covers, real `/icon.png` sidebar mark, and synced splash palette.
+   - **Smooth macOS scrolling & zero overscroll void (`app/globals.css`, `BookReaderView.tsx`, `macos/CommonplaceApp.swift`):** Removed `background-attachment: fixed`, restored opaque `WKWebView` compositing, dropped wasted sidebar `backdrop-filter` and always-on Book Reader scroll listeners, added `overscroll-behavior-y: none`, and matched `underPageBackgroundColor` to the adaptive canvas.
 
 ## Fresh verification results (4 December 2026)
 
