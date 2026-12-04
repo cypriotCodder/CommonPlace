@@ -64,4 +64,4 @@ export interface AiDraft extends MaterialDraft {
 export interface AiPage { run: AiRunInfo; discoveries: AiDiscoveryItem[]; items: AiDraft[]; nextCursor: string | null }
 export interface ApprovedMaterial { id: string; title: string; topic: string; question: string; answer: string; prompt: string; choices: { id: string; text: string }[];
   timeSensitive: boolean; freshnessNote: string; verifiedSource: string | null; checkedAt: string | null;
-  passage: { id: string; title: string; author: string; location: string; quote: string; bookId: string | null } }
+  passage: { id: string; title: string; author: string; location: string; quote: string; bookId: string | null; unitId?: string | null } }

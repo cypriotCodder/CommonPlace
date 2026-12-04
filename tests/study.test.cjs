@@ -163,6 +163,7 @@ test('study data, book imports, exact passages, backup/restore and deletion pers
     const bookCard = state.cards.find(card => card.id === `book-review:${materialId}`);
     assert.equal(bookCard.source.quote, draft.quote);
     assert.equal(bookCard.source.bookId, epubId);
+    assert.equal(bookCard.source.unitId, draft.unitId);
     assert.equal((await post({ type: 'book-notes', bookId: epubId, notes: 'EPUB book note' })).status, 200);
     assert.equal((await post({ type: 'book-notes', bookId: randomUUID(), notes: 'Missing book' })).status, 404);
     state = await (await fetch(`${origin}/api/study`)).json();
@@ -172,6 +173,17 @@ test('study data, book imports, exact passages, backup/restore and deletion pers
     assert.equal(epubUnitsRes.status, 200);
     const epubUnits = await epubUnitsRes.json();
     assert.ok(epubUnits.length >= 2 && epubUnits[0].ordinal === 0 && typeof epubUnits[0].location === 'string');
+    const posRes = await send(`/api/books/${epubId}/position`, 'PATCH', { unitId: epubUnits[1].id });
+    assert.equal(posRes.status, 200);
+    assert.equal((await posRes.json()).lastUnitId, epubUnits[1].id);
+    assert.equal((await send(`/api/books/${epubId}/position`, 'PATCH', { unitId: randomUUID() })).status, 404);
+    assert.equal((await send(`/api/books/${epubId}/position`, 'PATCH', { unitId: 'not-a-uuid' })).status, 400);
+    const booksWithStatus = await (await fetch(`${origin}/api/books`)).json();
+    const epubSummary = booksWithStatus.find(item => item.id === epubId);
+    assert.equal(epubSummary.lastUnitId, epubUnits[1].id);
+    assert.equal(epubSummary.lastOrdinal, 1);
+    assert.equal(epubSummary.acceptedCount, 1);
+    assert.ok(epubSummary.latestAiRun && epubSummary.latestAiRun.draftsCount >= 1);
     const filteredPassagesRes = await fetch(`${origin}/api/passages?bookIds=${epubId}`);
     assert.equal(filteredPassagesRes.status, 200);
     const filteredPassages = await filteredPassagesRes.json();
@@ -212,6 +224,7 @@ test('study data, book imports, exact passages, backup/restore and deletion pers
     assert.equal(passages.items.find(item => item.id === epubPassage.id).location, 'Section 1 · reviewed location');
     const restoredBooks = await (await fetch(`${origin}/api/books`)).json();
     assert.equal(restoredBooks.find(item => item.id === failedId).status, 'failed');
+    assert.equal(restoredBooks.find(item => item.id === epubId).lastUnitId, epubUnits[1].id);
     assert.equal(existsSync(join(dir, 'books', `${epubId}.original`)), true);
     assert.equal((await send(`/api/books/${pdfId}`, 'DELETE', { keepPassages: true })).status, 200);
     passages = await (await fetch(`${origin}/api/passages`)).json();

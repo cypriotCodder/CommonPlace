@@ -185,7 +185,7 @@ export function StudyReading() {
           {item.author ? ` · ${item.author}` : ' · Author unavailable'} · {item.location}
           {!item.bookId && <div>Original book removed; quotation and attribution retained.</div>}
         </figcaption>
-        <div>
+        <div className="actions">
           <button
             type="button"
             className="btn-ghost"
@@ -195,6 +195,15 @@ export function StudyReading() {
           >
             Edit source details
           </button>
+          {item.bookId && item.unitId && (
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => openBookReader(item.bookId!, { unitId: item.unitId, quote: item.quote })}
+            >
+              Read in book <ArrowRightIcon size={13} aria-hidden="true" />
+            </button>
+          )}
         </div>
         {editingId === item.id && (
           <form onSubmit={event => savePassageMetadata(event, item.id)}>
@@ -295,6 +304,21 @@ export function StudyReading() {
                             {material.passage.author ? ` · ${material.passage.author}` : ''} · {material.passage.location}
                           </figcaption>
                         </figure>
+                        {material.passage.bookId && (
+                          <div>
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              style={{ padding: 0 }}
+                              onClick={() => openBookReader(material.passage.bookId!, {
+                                unitId: material.passage.unitId,
+                                quote: material.passage.quote,
+                              })}
+                            >
+                              Read in book <ArrowRightIcon size={13} aria-hidden="true" />
+                            </button>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

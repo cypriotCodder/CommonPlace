@@ -120,8 +120,92 @@ export function extractInBackground(id: string, format: string, titleProvided: b
 }
 
 export async function bookList() {
-  return db.book.findMany({ orderBy: { createdAt: 'desc' }, take: 200, select: {
-    id: true, title: true, author: true, format: true, status: true, progress: true, total: true, error: true,
-    _count: { select: { units: true, passages: true } },
-  } });
+  const books = await db.book.findMany({
+    orderBy: { createdAt: 'desc' },
+    take: 200,
+    select: {
+      id: true,
+      title: true,
+      author: true,
+      format: true,
+      status: true,
+      progress: true,
+      total: true,
+      error: true,
+      lastUnitId: true,
+      _count: { select: { units: true, passages: true } },
+    },
+  });
+  if (books.length === 0) return [];
+
+  const bookIds = books.map(book => book.id);
+  const lastUnitIds = books.map(book => book.lastUnitId).filter((id): id is string => !!id);
+
+  const [lastUnits, acceptedRows, runs] = await Promise.all([
+    lastUnitIds.length > 0
+      ? db.textUnit.findMany({
+          where: { id: { in: lastUnitIds } },
+          select: { id: true, location: true, ordinal: true },
+        })
+      : Promise.resolve([]),
+    db.studyMaterial.findMany({
+      where: { passage: { bookId: { in: bookIds } } },
+      select: { passage: { select: { bookId: true } } },
+      take: 2000,
+    }),
+    db.aiRun.findMany({
+      where: { bookId: { in: bookIds } },
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+      select: {
+        bookId: true,
+        status: true,
+        stage: true,
+        nextChunk: true,
+        totalChunks: true,
+        _count: { select: { discoveries: true, suggestions: true } },
+      },
+    }),
+  ]);
+
+  const unitMap = new Map(lastUnits.map(unit => [unit.id, unit]));
+  const acceptedCountByBook = new Map<string, number>();
+  for (const row of acceptedRows) {
+    const id = row.passage.bookId;
+    if (id) acceptedCountByBook.set(id, (acceptedCountByBook.get(id) ?? 0) + 1);
+  }
+  const latestRunByBook = new Map<string, {
+    status: string;
+    stage: string;
+    scannedChunks: number;
+    totalChunks: number;
+    discoveriesCount: number;
+    draftsCount: number;
+  }>();
+  for (const run of runs) {
+    const existing = latestRunByBook.get(run.bookId);
+    const hasContent = run._count.discoveries > 0 || run._count.suggestions > 0;
+    if (!existing || (!existing.discoveriesCount && !existing.draftsCount && hasContent)) {
+      latestRunByBook.set(run.bookId, {
+        status: run.status,
+        stage: run.stage,
+        scannedChunks: run.nextChunk,
+        totalChunks: run.totalChunks,
+        discoveriesCount: run._count.discoveries,
+        draftsCount: run._count.suggestions,
+      });
+    }
+  }
+
+  return books.map(book => {
+    const lastUnit = book.lastUnitId ? unitMap.get(book.lastUnitId) : undefined;
+    return {
+      ...book,
+      lastUnitId: lastUnit ? book.lastUnitId : null,
+      lastLocation: lastUnit?.location ?? null,
+      lastOrdinal: lastUnit?.ordinal ?? null,
+      acceptedCount: acceptedCountByBook.get(book.id) ?? 0,
+      latestAiRun: latestRunByBook.get(book.id) ?? null,
+    };
+  });
 }

@@ -14,7 +14,7 @@ function booksChanged() {
 }
 
 export function LibraryView() {
-  const { view, activeBookId, setActiveBookId, openBookInWorkspace, openBookInStudy } = useStudy();
+  const { view, activeBookId, setActiveBookId, openBookInWorkspace, openBookInStudy, openBookReader, dueCards } = useStudy();
   const [books, setBooks] = useState<LibraryBook[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [filterQuery, setFilterQuery] = useState('');
@@ -49,6 +49,12 @@ export function LibraryView() {
   useEffect(() => {
     refresh().catch(err => setError(errorMessage(err)));
   }, [refresh]);
+
+  useEffect(() => {
+    if (view === 'library') {
+      refresh().catch(() => {});
+    }
+  }, [view, refresh]);
 
   useEffect(() => {
     if (!importing) return;
@@ -361,8 +367,13 @@ export function LibraryView() {
       {visibleBooks.length > 0 && (
         <ul className="shelf-grid" aria-label="Books on your shelf">
           {visibleBooks.map(item => {
+            const aiCount = item.latestAiRun?.discoveriesCount ?? 0;
             const statusText = item.status === 'ready'
-              ? `${item._count.units} sections · ${item._count.passages} saved`
+              ? [
+                  `${item._count.units} sections`,
+                  item.lastOrdinal !== null && item.lastOrdinal !== undefined ? `Sec. ${item.lastOrdinal + 1}` : null,
+                  aiCount > 0 ? `${aiCount} ideas` : `${item._count.passages} saved`,
+                ].filter(Boolean).join(' · ')
               : item.status === 'extracting'
                 ? (item.total ? `Extracting ${item.progress} of ${item.total}` : 'Reading file…')
                 : item.status === 'deleting'
@@ -410,9 +421,12 @@ export function LibraryView() {
             <div className="actions">
               {book.status === 'ready' && (
                 <>
-                  <button type="button" className="btn" onClick={() => openBookInStudy(book.id, 'read')}>
+                  <button type="button" className="btn" onClick={() => openBookReader(book.id)}>
                     <BookOpenIcon size={16} aria-hidden="true" />
-                    <span>Study this book</span>
+                    <span>{book.lastUnitId ? 'Continue reading' : 'Read book'}</span>
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => openBookInStudy(book.id, 'read')}>
+                    <span>Study</span>
                   </button>
                   <button type="button" className="btn btn-secondary" onClick={() => openBookInWorkspace(book.id)}>
                     <SparkleIcon size={16} aria-hidden="true" />
@@ -423,6 +437,32 @@ export function LibraryView() {
               <button type="button" className="btn btn-secondary" onClick={() => selectBook(null)}>Close</button>
             </div>
           </div>
+
+          {book.status === 'ready' && (() => {
+            const bookDue = dueCards.filter(card => card.source?.bookId === book.id).length;
+            const run = book.latestAiRun;
+            const aiSummary = !run
+              ? 'AI scan: not started'
+              : run.scannedChunks >= run.totalChunks && run.totalChunks > 0
+                ? `AI scan complete · ${run.discoveriesCount || run.draftsCount} ideas`
+                : `AI scan ${run.scannedChunks}/${run.totalChunks} chunks${run.discoveriesCount ? ` · ${run.discoveriesCount} ideas` : ''}`;
+            return (
+              <div className="book-status-strip" aria-label="Book progress summary">
+                <span className="pill-tag">
+                  {book.lastLocation
+                    ? `Reading: ${book.lastLocation}${book.lastOrdinal !== null && book.lastOrdinal !== undefined ? ` (${book.lastOrdinal + 1}/${book._count.units})` : ''}`
+                    : `${book._count.units} sections`}
+                </span>
+                <span className="pill-tag">{aiSummary}</span>
+                {(book.acceptedCount ?? 0) > 0 && (
+                  <span className="pill-tag accent">{book.acceptedCount} accepted in Study</span>
+                )}
+                {bookDue > 0 && (
+                  <span className="pill-tag accent">{bookDue} review {bookDue === 1 ? 'card' : 'cards'} due</span>
+                )}
+              </div>
+            );
+          })()}
 
           {book.status === 'extracting' && (
             <div className="calm-note" role="status">
@@ -468,11 +508,22 @@ export function LibraryView() {
                       : 'No matching text. Try another word or phrase.'}
                   </p>
                   {results.map(hit => (
-                    <button key={hit.id} type="button" className="search-hit" disabled={busy} onClick={() => openSource(hit.id)}>
-                      <strong>{hit.location}</strong>
-                      <span>{hit.snippet}</span>
-                      <span className="btn-ghost" style={{ padding: 0 }}>Inspect context →</span>
-                    </button>
+                    <div key={hit.id} className="search-hit-row">
+                      <button type="button" className="search-hit" disabled={busy} onClick={() => openSource(hit.id)}>
+                        <strong>{hit.location}</strong>
+                        <span>{hit.snippet}</span>
+                        <span className="btn-ghost" style={{ padding: 0 }}>Inspect context →</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary search-hit-read"
+                        disabled={busy}
+                        onClick={() => openBookReader(book.id, { unitId: hit.id })}
+                      >
+                        <BookOpenIcon size={14} aria-hidden="true" />
+                        <span>Read chapter</span>
+                      </button>
+                    </div>
                   ))}
                 </div>
               )}

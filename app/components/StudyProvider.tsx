@@ -9,6 +9,91 @@ export type AppView = keyof typeof viewLabels;
 export type StudyTab = 'read' | 'practice' | 'review';
 export type StudyBooksMode = 'all' | 'custom';
 
+export interface ReaderTarget {
+  bookId: string;
+  unitId?: string | null;
+  quote?: string | null;
+  nonce: number;
+}
+
+interface ParsedUrlState {
+  view: AppView;
+  studyTab: StudyTab;
+  activeBookId: string | null;
+  readerBookId: string | null;
+  readerUnitId: string | null;
+  booksMode: StudyBooksMode;
+  selectedBookIds: string[];
+  starterOverride: boolean | null;
+}
+
+function parseUrlState(): ParsedUrlState {
+  if (typeof window === 'undefined') {
+    return {
+      view: 'study',
+      studyTab: 'read',
+      activeBookId: null,
+      readerBookId: null,
+      readerUnitId: null,
+      booksMode: 'all',
+      selectedBookIds: [],
+      starterOverride: null,
+    };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const rawView = params.get('view');
+  const view: AppView = rawView === 'library' || rawView === 'workspace' || rawView === 'study' ? rawView : 'study';
+  const rawTab = params.get('tab');
+  const studyTab: StudyTab = rawTab === 'practice' || rawTab === 'review' || rawTab === 'read' ? rawTab : 'read';
+  const read = params.get('read');
+  const unit = params.get('unit');
+  const book = params.get('book');
+  const rawBooks = params.get('books');
+  const selectedBookIds = rawBooks ? rawBooks.split(',').map(id => id.trim()).filter(Boolean) : [];
+  const rawStarter = params.get('starter');
+  const starterOverride = rawStarter === '1' ? true : rawStarter === '0' ? false : null;
+
+  return {
+    view: read ? 'study' : view,
+    studyTab,
+    activeBookId: read || book || null,
+    readerBookId: read || null,
+    readerUnitId: read && unit ? unit : null,
+    booksMode: selectedBookIds.length > 0 ? 'custom' : 'all',
+    selectedBookIds,
+    starterOverride,
+  };
+}
+
+function buildUrlSearch(state: {
+  view: AppView;
+  studyTab: StudyTab;
+  activeBookId: string | null;
+  readerBookId: string | null;
+  readerUnitId: string | null;
+  booksMode: StudyBooksMode;
+  selectedBookIds: string[];
+  starterOverride: boolean | null;
+}): string {
+  const params = new URLSearchParams();
+  if (state.readerBookId) {
+    params.set('read', state.readerBookId);
+    if (state.readerUnitId) params.set('unit', state.readerUnitId);
+  } else {
+    if (state.view !== 'study') params.set('view', state.view);
+    if (state.view === 'study' && state.studyTab !== 'read') params.set('tab', state.studyTab);
+    if (state.view !== 'study' && state.activeBookId) params.set('book', state.activeBookId);
+    if (state.view === 'study') {
+      if (state.booksMode === 'custom' && state.selectedBookIds.length > 0) {
+        params.set('books', state.selectedBookIds.join(','));
+      }
+      if (state.starterOverride === true) params.set('starter', '1');
+    }
+  }
+  const qs = params.toString();
+  return qs ? `?${qs}` : window.location.pathname;
+}
+
 interface StudyContextValue {
   data: StudySnapshot;
   view: AppView;
@@ -30,8 +115,10 @@ interface StudyContextValue {
   openBookInWorkspace: (id: string) => void;
   openBookInStudy: (id: string, tab?: StudyTab) => void;
   readerBookId: string | null;
-  openBookReader: (bookId?: string) => void;
+  readerTarget: ReaderTarget | null;
+  openBookReader: (bookId?: string, target?: { unitId?: string | null; quote?: string | null }) => void;
   closeBookReader: () => void;
+  syncReaderUnit: (bookId: string, unitId: string) => void;
   dueCards: StudySnapshot['cards'];
   scopedDueCards: StudySnapshot['cards'];
   confidentCount: number;
@@ -58,6 +145,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const [studyTab, setStudyTabState] = useState<StudyTab>('read');
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
   const [readerBookId, setReaderBookId] = useState<string | null>(null);
+  const [readerUnitId, setReaderUnitId] = useState<string | null>(null);
+  const [readerTarget, setReaderTarget] = useState<ReaderTarget | null>(null);
   const [books, setBooks] = useState<LibraryBook[]>([]);
   const [studyBooksLoaded, setStudyBooksLoaded] = useState(false);
   const [booksMode, setBooksMode] = useState<StudyBooksMode>('all');
@@ -66,6 +155,36 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const [navigation, setNavigation] = useState(0);
   const [now, setNow] = useState(0);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const urlHydrated = useRef(false);
+  const applyingPopState = useRef(false);
+  const historyMode = useRef<'push' | 'replace'>('replace');
+
+  // Hydrate initial navigation state from URL query params & support browser Back/Forward.
+  useEffect(() => {
+    function applyFromLocation(isPop: boolean) {
+      applyingPopState.current = isPop;
+      const parsed = parseUrlState();
+      setView(parsed.view);
+      setStudyTabState(parsed.studyTab);
+      setActiveBookId(parsed.activeBookId);
+      setReaderBookId(parsed.readerBookId);
+      setReaderUnitId(parsed.readerUnitId);
+      setReaderTarget(parsed.readerBookId
+        ? { bookId: parsed.readerBookId, unitId: parsed.readerUnitId, nonce: Date.now() }
+        : null);
+      setBooksMode(parsed.booksMode);
+      setRawSelectedBookIds(parsed.selectedBookIds);
+      setStarterOverride(parsed.starterOverride);
+      if (isPop) setNavigation(value => value + 1);
+    }
+
+    applyFromLocation(false);
+    urlHydrated.current = true;
+
+    const onPopState = () => applyFromLocation(true);
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   // Reads triggered by accepted/deleted book material share the write queue so an
   // older snapshot cannot replace the result of a more recent study action.
@@ -129,16 +248,55 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const studyBooks = useMemo(() => books.filter(book => book.status === 'ready'), [books]);
   const readyIds = useMemo(() => new Set(studyBooks.map(book => book.id)), [studyBooks]);
   const selectedBookIds = useMemo(
-    () => rawSelectedBookIds.filter(id => readyIds.has(id)),
-    [rawSelectedBookIds, readyIds],
+    () => (studyBooksLoaded ? rawSelectedBookIds.filter(id => readyIds.has(id)) : rawSelectedBookIds),
+    [rawSelectedBookIds, readyIds, studyBooksLoaded],
   );
   const effectiveBooksMode: StudyBooksMode =
     booksMode === 'custom' && selectedBookIds.length === 0 && !(starterOverride ?? studyBooks.length === 0)
       ? 'all'
       : booksMode;
   const includeStarter = starterOverride ?? (studyBooks.length === 0);
+  const activeReaderBookId = readerBookId && (!studyBooksLoaded || readyIds.has(readerBookId)) ? readerBookId : null;
+
+  // Keep URL synchronized with navigation state for reloads and browser Back/Forward.
+  useEffect(() => {
+    if (!urlHydrated.current || typeof window === 'undefined') return;
+    if (applyingPopState.current) {
+      applyingPopState.current = false;
+      return;
+    }
+    const targetUrl = buildUrlSearch({
+      view,
+      studyTab,
+      activeBookId,
+      readerBookId: activeReaderBookId,
+      readerUnitId: activeReaderBookId ? readerUnitId : null,
+      booksMode: effectiveBooksMode,
+      selectedBookIds,
+      starterOverride,
+    });
+    const currentUrl = window.location.search || window.location.pathname;
+    if (targetUrl !== currentUrl) {
+      if (historyMode.current === 'push') {
+        window.history.pushState(null, '', targetUrl);
+      } else {
+        window.history.replaceState(null, '', targetUrl);
+      }
+    }
+    historyMode.current = 'replace';
+  }, [
+    view,
+    studyTab,
+    activeBookId,
+    activeReaderBookId,
+    readerUnitId,
+    effectiveBooksMode,
+    selectedBookIds,
+    starterOverride,
+  ]);
 
   const selectAllBooks = useCallback(() => {
+    historyMode.current = 'replace';
     setBooksMode('all');
     setRawSelectedBookIds([]);
     setNow(Date.now());
@@ -146,6 +304,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
 
   const toggleStudyBook = useCallback((bookId: string) => {
     if (!readyIds.has(bookId)) return;
+    historyMode.current = 'replace';
     if (effectiveBooksMode === 'all') {
       setBooksMode('custom');
       setRawSelectedBookIds([bookId]);
@@ -165,6 +324,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   }, [effectiveBooksMode, includeStarter, readyIds, selectedBookIds]);
 
   const toggleStarter = useCallback(() => {
+    historyMode.current = 'replace';
     const nextStarter = !includeStarter;
     setStarterOverride(nextStarter);
     if (!nextStarter && effectiveBooksMode === 'custom' && selectedBookIds.length === 0 && studyBooks.length > 0) {
@@ -181,7 +341,9 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   }, [effectiveBooksMode, includeStarter, selectedBookIds]);
 
   const navigate = useCallback((nextView: AppView, tab?: StudyTab) => {
+    historyMode.current = 'push';
     setReaderBookId(null);
+    setReaderUnitId(null);
     setView(nextView);
     if (tab) setStudyTabState(tab);
     setNavigation(value => value + 1);
@@ -189,21 +351,27 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setStudyTab = useCallback((tab: StudyTab) => {
+    historyMode.current = 'push';
     setReaderBookId(null);
+    setReaderUnitId(null);
     setView('study');
     setStudyTabState(tab);
     setNow(Date.now());
   }, []);
 
   const openBookInWorkspace = useCallback((id: string) => {
+    historyMode.current = 'push';
     setReaderBookId(null);
+    setReaderUnitId(null);
     setActiveBookId(id);
     setView('workspace');
     setNavigation(value => value + 1);
   }, []);
 
   const openBookInStudy = useCallback((id: string, tab: StudyTab = 'read') => {
+    historyMode.current = 'push';
     setReaderBookId(null);
+    setReaderUnitId(null);
     setActiveBookId(id);
     setBooksMode('custom');
     setRawSelectedBookIds([id]);
@@ -214,19 +382,40 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     setNow(Date.now());
   }, []);
 
-  const openBookReader = useCallback((bookId?: string) => {
+  const openBookReader = useCallback((bookId?: string, target?: { unitId?: string | null; quote?: string | null }) => {
     const targetId = bookId && readyIds.has(bookId)
       ? bookId
       : (selectedBookIds[0] ?? studyBooks[0]?.id ?? null);
     if (!targetId) return;
+    historyMode.current = 'push';
     setActiveBookId(targetId);
     setView('study');
     setReaderBookId(targetId);
+    setReaderUnitId(target?.unitId ?? null);
+    setReaderTarget({
+      bookId: targetId,
+      unitId: target?.unitId ?? null,
+      quote: target?.quote ?? null,
+      nonce: Date.now(),
+    });
   }, [readyIds, selectedBookIds, studyBooks]);
 
   const closeBookReader = useCallback(() => {
+    historyMode.current = 'push';
     setReaderBookId(null);
+    setReaderUnitId(null);
     setNavigation(value => value + 1);
+    void loadBooks();
+  }, [loadBooks]);
+
+  const syncReaderUnit = useCallback((bookId: string, unitId: string) => {
+    historyMode.current = 'replace';
+    setReaderUnitId(prev => (prev === unitId ? prev : unitId));
+    setBooks(prev => {
+      const target = prev.find(book => book.id === bookId);
+      if (!target || target.lastUnitId === unitId) return prev;
+      return prev.map(book => (book.id === bookId ? { ...book, lastUnitId: unitId } : book));
+    });
   }, []);
 
   const act = useCallback(async (action: StudyAction) => {
@@ -250,15 +439,13 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   const confidentCount = data.cards.filter(card => card.kind === 'curated' && card.confident).length;
   const completedCount = Number(data.read) + Number(data.practice) + confidentCount;
 
-  const activeReaderBookId = readerBookId && readyIds.has(readerBookId) ? readerBookId : null;
-
   return (
     <StudyContext.Provider value={{
       data, view, studyTab, activeBookId, navigation,
       studyBooks, studyBooksLoaded, booksMode: effectiveBooksMode, selectedBookIds, includeStarter,
       selectAllBooks, toggleStudyBook, toggleStarter, matchesStudyScope,
       navigate, setStudyTab, setActiveBookId, openBookInWorkspace, openBookInStudy,
-      readerBookId: activeReaderBookId, openBookReader, closeBookReader,
+      readerBookId: activeReaderBookId, readerTarget, openBookReader, closeBookReader, syncReaderUnit,
       dueCards, scopedDueCards, confidentCount, completedCount, act, saveNotes, saveBookNotes,
     }}>
       {error && <div className="error-banner" role="alert">{error}</div>}

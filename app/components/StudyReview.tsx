@@ -98,7 +98,10 @@ export function StudyReview() {
                   <button
                     type="button"
                     className="btn-ghost"
-                    onClick={() => openBookReader(card.source!.bookId!)}
+                    onClick={() => openBookReader(card.source!.bookId!, {
+                      unitId: card.source!.unitId,
+                      quote: card.source!.quote,
+                    })}
                   >
                     Open in Reading
                   </button>

@@ -1,7 +1,17 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowRightIcon, CheckIcon, PauseIcon, PlayIcon, SparkleIcon } from '@phosphor-icons/react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  BookOpenIcon,
+  CheckIcon,
+  PauseIcon,
+  PlayIcon,
+  SlidersHorizontalIcon,
+  SparkleIcon,
+  XIcon,
+} from '@phosphor-icons/react';
 import type {
   AiConfig,
   AiDiscoveryItem,
@@ -30,13 +40,45 @@ const priorityLabels: Record<DiscoveryPriority, string> = {
   optional: 'Optional',
 };
 
-function DraftCard({ draft, bookId, bookTitle, onDone, onOpenStudy }: {
+type IdeaFilter = 'all' | 'essential' | 'useful' | 'optional' | 'selected';
+type IdeaGrouping = 'priority' | 'chapter';
+type DraftFilter = 'all' | 'draft' | 'accepted' | 'rejected';
+
+function DraftReviewDrawer({
+  draft,
+  bookId,
+  bookTitle,
+  index,
+  total,
+  onPrev,
+  onNext,
+  onClose,
+  onDone,
+  onOpenStudy,
+  onReadInBook,
+}: {
   draft: AiDraft;
   bookId: string;
   bookTitle: string;
+  index: number;
+  total: number;
+  onPrev: (() => void) | null;
+  onNext: (() => void) | null;
+  onClose: () => void;
   onDone: () => Promise<void>;
   onOpenStudy: () => void;
+  onReadInBook: () => void;
 }) {
+  const [title, setTitle] = useState(draft.title);
+  const [question, setQuestion] = useState(draft.question);
+  const [answer, setAnswer] = useState(draft.answer);
+  const [prompt, setPrompt] = useState(draft.prompt);
+  const [choices, setChoices] = useState(draft.choices);
+  const [correctChoice, setCorrectChoice] = useState(draft.correctChoice);
+  const [explanation, setExplanation] = useState(draft.explanation);
+  const [verifiedSource, setVerifiedSource] = useState('');
+  const [reviewed, setReviewed] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [contextUnit, setContextUnit] = useState<SourceUnit | null>(null);
@@ -55,28 +97,27 @@ function DraftCard({ draft, bookId, bookTitle, onDone, onOpenStudy }: {
     }
   }
 
-  async function accept(event: FormEvent<HTMLFormElement>) {
+  async function approve(event: FormEvent) {
     event.preventDefault();
-    const fields = new FormData(event.currentTarget);
     setBusy(true);
     setError('');
-    const text = (name: string) => String(fields.get(name) ?? '');
     try {
       await bookApi(`/api/ai/suggestions/${draft.id}`, jsonOptions('POST', {
-        reviewed: fields.get('reviewed') === 'on',
-        ...(text('verifiedSource') ? { verifiedSource: text('verifiedSource') } : {}),
+        reviewed,
         material: {
-          title: text('title'),
-          question: text('question'),
-          answer: text('answer'),
-          prompt: text('prompt'),
-          choices: draft.choices.map(choice => ({ id: choice.id, text: text(`choice-${choice.id}`) })),
-          correctChoice: text('correctChoice'),
-          explanation: text('explanation'),
+          title,
+          question,
+          answer,
+          prompt,
+          choices,
+          correctChoice,
+          explanation,
+          ...(verifiedSource.trim() ? { verifiedSource: verifiedSource.trim() } : {}),
         },
       }));
-      window.dispatchEvent(new Event('commonplace:materials-changed'));
       await onDone();
+      window.dispatchEvent(new Event('commonplace:materials-changed'));
+      window.dispatchEvent(new Event('commonplace:passages-changed'));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -88,7 +129,7 @@ function DraftCard({ draft, bookId, bookTitle, onDone, onOpenStudy }: {
     setBusy(true);
     setError('');
     try {
-      await bookApi(`/api/ai/suggestions/${draft.id}`, jsonOptions('POST', { action: 'reject' }));
+      await bookApi(`/api/ai/suggestions/${draft.id}`, { method: 'DELETE' });
       await onDone();
     } catch (err) {
       setError(errorMessage(err));
@@ -97,99 +138,227 @@ function DraftCard({ draft, bookId, bookTitle, onDone, onOpenStudy }: {
     }
   }
 
+  const statusLabel = draft.status === 'accepted' ? 'Accepted' : draft.status === 'rejected' ? 'Discarded' : 'Needs review';
+
   return (
-    <article className="draft-card">
-      <div className="draft-head">
-        <h3>{draft.title}</h3>
-        <span className={`pill-tag${draft.status === 'accepted' ? ' accent' : ''}`}>
-          {draft.status === 'accepted' ? 'Accepted' : draft.status === 'rejected' ? 'Discarded' : 'AI draft'}
-        </span>
-      </div>
-      <p style={{ margin: 0, color: 'var(--ink-reading)' }}>{draft.reason}</p>
-      <blockquote className="quote-block">{draft.quote}</blockquote>
-      <div className="actions" style={{ justifyContent: 'space-between' }}>
-        <span className="field-hint" style={{ margin: 0 }}>{bookTitle} · {draft.unit.location}</span>
-        <button
-          type="button"
-          className="btn-ghost"
-          disabled={loadingContext}
-          aria-label={`${contextUnit ? 'Hide original context' : 'Inspect original context'} for ${draft.title}`}
-          onClick={toggleContext}
-        >
-          {loadingContext ? 'Loading context…' : contextUnit ? 'Hide original context' : 'Inspect original context'}
-        </button>
-      </div>
-
-      {contextUnit && (
-        <div className="calm-note">
-          <p className="field-hint" style={{ margin: '0 0 8px' }}>{contextUnit.location}</p>
-          <textarea className="source-reader-textarea" style={{ minHeight: 160, margin: 0 }} value={contextUnit.text} readOnly rows={8} aria-label={`Original source context for ${draft.title}`} />
+    <aside
+      className="reader-drawer drawer-right ai-detail-drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Review draft: ${draft.title}`}
+    >
+      <div className="reader-drawer-head">
+        <div className="actions" style={{ gap: 8 }}>
+          <span className={`pill-tag${draft.status === 'accepted' ? ' accent' : ''}`}>{statusLabel}</span>
+          <span className="field-hint" style={{ margin: 0 }}>
+            {index + 1} of {total}
+          </span>
         </div>
-      )}
-
-      {draft.status === 'draft' && (
-        <details className="disclosure">
-          <summary>Review and edit learning material</summary>
-          <form onSubmit={accept}>
-            {error && <div className="error-banner" role="alert" style={{ marginTop: 12 }}>{error}</div>}
-            <fieldset disabled={busy} className="editor-fieldset">
-              <legend>Learning material</legend>
-              <label className="field-label">Lesson title<input className="field-input" name="title" defaultValue={draft.title} maxLength={180} required /></label>
-              <label className="field-label">Review question<textarea className="field-textarea" name="question" defaultValue={draft.question} maxLength={1000} required rows={2} /></label>
-              <label className="field-label">Review answer<textarea className="field-textarea" name="answer" defaultValue={draft.answer} maxLength={3000} required rows={3} /></label>
-              <label className="field-label">Practice scenario and question<textarea className="field-textarea" name="prompt" defaultValue={draft.prompt} maxLength={2000} required rows={3} /></label>
-              {draft.choices.map(choice => (
-                <label className="field-label" key={choice.id}>
-                  Choice {choice.id.toUpperCase()}
-                  <textarea className="field-textarea" style={{ minHeight: 68 }} name={`choice-${choice.id}`} defaultValue={choice.text} maxLength={1000} required rows={2} />
-                </label>
-              ))}
-              <label className="field-label">
-                Correct choice
-                <select className="field-select" name="correctChoice" defaultValue={draft.correctChoice}>
-                  {draft.choices.map(choice => <option key={choice.id} value={choice.id}>{choice.id.toUpperCase()}</option>)}
-                </select>
-              </label>
-              <label className="field-label">Practice explanation<textarea className="field-textarea" name="explanation" defaultValue={draft.explanation} maxLength={3000} required rows={3} /></label>
-              <label className="checkbox-row">
-                <input type="checkbox" name="reviewed" required />
-                <span>I reviewed this material against the source passage.</span>
-              </label>
-            </fieldset>
-            <div className="actions" style={{ marginTop: 16 }}>
-              <button type="submit" className="btn" disabled={busy}>
-                <CheckIcon size={16} aria-hidden="true" />
-                <span>{busy ? 'Saving…' : 'Accept practice and review material'}</span>
-              </button>
-              <button type="button" className="btn btn-secondary" disabled={busy} onClick={reject}>Discard draft</button>
-            </div>
-          </form>
-        </details>
-      )}
-
-      {draft.status === 'accepted' && (
-        <div className="actions" style={{ justifyContent: 'space-between' }}>
-          <span className="field-hint" style={{ margin: 0 }}>Available in Practice and the Review queue.</span>
-          <button type="button" className="btn-ghost" onClick={onOpenStudy}>
-            Open in Study <ArrowRightIcon size={14} aria-hidden="true" />
+        <div className="actions" style={{ gap: 4 }}>
+          <button type="button" className="reader-turn-btn" aria-label="Previous draft" disabled={!onPrev || busy} onClick={() => onPrev?.()}>
+            <ArrowLeftIcon size={14} aria-hidden="true" />
+          </button>
+          <button type="button" className="reader-turn-btn" aria-label="Next draft" disabled={!onNext || busy} onClick={() => onNext?.()}>
+            <ArrowRightIcon size={14} aria-hidden="true" />
+          </button>
+          <button type="button" className="reader-bar-btn" aria-label="Close draft review" onClick={onClose}>
+            <XIcon size={17} aria-hidden="true" />
           </button>
         </div>
-      )}
-    </article>
+      </div>
+
+      <div className="ai-drawer-body">
+        <div>
+          <p className="field-hint" style={{ margin: '0 0 4px' }}>{bookTitle} · {draft.unit.location}</p>
+          <h2 className="ai-drawer-title">{draft.title}</h2>
+        </div>
+
+        <section className="ai-drawer-section">
+          <h3 className="ai-drawer-label">Source passage</h3>
+          <blockquote className="quote-block">{draft.quote}</blockquote>
+          <p className="field-hint" style={{ margin: '6px 0 0' }}>{draft.reason}</p>
+          <div className="actions" style={{ marginTop: 8 }}>
+            <button type="button" className="btn-ghost" style={{ padding: 0 }} onClick={onReadInBook}>
+              <BookOpenIcon size={14} aria-hidden="true" />
+              <span>Read in Book Reader</span>
+            </button>
+            <button type="button" className="btn-ghost" style={{ padding: 0 }} disabled={loadingContext} onClick={toggleContext}>
+              {loadingContext ? 'Loading…' : contextUnit ? 'Hide chapter text' : 'Inspect chapter text'}
+            </button>
+          </div>
+          {contextUnit && (
+            <textarea
+              className="source-reader-textarea"
+              style={{ minHeight: 140, marginTop: 8 }}
+              value={contextUnit.text}
+              readOnly
+              rows={6}
+              aria-label={`Chapter text for ${draft.title}`}
+            />
+          )}
+        </section>
+
+        {error && <div className="error-banner" role="alert"><span>{error}</span></div>}
+
+        {draft.status === 'accepted' ? (
+          <div className="calm-note" style={{ display: 'grid', gap: 10 }}>
+            <p style={{ margin: 0 }}><strong>Accepted into Study.</strong> Available in Practice and the Review queue.</p>
+            <div className="actions">
+              <button type="button" className="btn" onClick={onOpenStudy}>
+                Open in Study <ArrowRightIcon size={14} aria-hidden="true" />
+              </button>
+              {onNext && (
+                <button type="button" className="btn btn-secondary" onClick={onNext}>
+                  Next draft <ArrowRightIcon size={14} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+        ) : draft.status === 'rejected' ? (
+          <div className="calm-note">
+            <p style={{ margin: 0 }}>Discarded. This draft will not enter Study.</p>
+          </div>
+        ) : (
+          <form onSubmit={approve} style={{ display: 'grid', gap: 16 }}>
+            {!editing ? (
+              <>
+                <section className="ai-drawer-section">
+                  <div className="actions" style={{ justifyContent: 'space-between' }}>
+                    <h3 className="ai-drawer-label" style={{ margin: 0 }}>Recall flashcard</h3>
+                    <button type="button" className="btn-ghost" style={{ padding: 0 }} onClick={() => setEditing(true)}>
+                      Edit wording
+                    </button>
+                  </div>
+                  <div className="ai-preview-box">
+                    <p style={{ margin: '0 0 6px', fontWeight: 600 }}>{question}</p>
+                    <p style={{ margin: 0, color: 'var(--ink-reading)' }}>{answer}</p>
+                  </div>
+                </section>
+
+                <section className="ai-drawer-section">
+                  <h3 className="ai-drawer-label">Applied practice scenario</h3>
+                  <div className="ai-preview-box">
+                    <p style={{ margin: '0 0 10px' }}>{prompt}</p>
+                    <ul className="ai-preview-choices">
+                      {choices.map(choice => (
+                        <li key={choice.id} className={choice.id === correctChoice ? 'is-correct' : ''}>
+                          <strong>{choice.id.toUpperCase()}.</strong> {choice.text}
+                          {choice.id === correctChoice && <span className="pill-tag accent" style={{ marginLeft: 6 }}>Expected</span>}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="field-hint" style={{ margin: '10px 0 0' }}>{explanation}</p>
+                  </div>
+                </section>
+              </>
+            ) : (
+              <div style={{ display: 'grid', gap: 12 }}>
+                <div className="actions" style={{ justifyContent: 'space-between' }}>
+                  <h3 className="ai-drawer-label" style={{ margin: 0 }}>Edit draft material</h3>
+                  <button type="button" className="btn-ghost" style={{ padding: 0 }} onClick={() => setEditing(false)}>
+                    Done editing
+                  </button>
+                </div>
+                <label className="field-label">
+                  Lesson title
+                  <input className="field-input" value={title} onChange={e => setTitle(e.target.value)} required maxLength={160} disabled={busy} />
+                </label>
+                <label className="field-label">
+                  Review question
+                  <input className="field-input" value={question} onChange={e => setQuestion(e.target.value)} required maxLength={400} disabled={busy} />
+                </label>
+                <label className="field-label">
+                  Review answer
+                  <textarea className="field-textarea" value={answer} onChange={e => setAnswer(e.target.value)} required maxLength={1000} disabled={busy} rows={3} />
+                </label>
+                <label className="field-label">
+                  Practice scenario
+                  <textarea className="field-textarea" value={prompt} onChange={e => setPrompt(e.target.value)} required maxLength={1000} disabled={busy} rows={3} />
+                </label>
+                {choices.map((choice, idx) => (
+                  <label className="field-label" key={choice.id}>
+                    Choice {choice.id.toUpperCase()}
+                    <input
+                      className="field-input"
+                      value={choice.text}
+                      onChange={e => setChoices(old => old.map((item, pos) => pos === idx ? { ...item, text: e.target.value } : item))}
+                      required
+                      maxLength={300}
+                      disabled={busy}
+                    />
+                  </label>
+                ))}
+                <label className="field-label">
+                  Correct choice
+                  <select className="field-select" value={correctChoice} onChange={e => setCorrectChoice(e.target.value as AiDraft['correctChoice'])} disabled={busy}>
+                    {choices.map(choice => <option key={choice.id} value={choice.id}>{choice.id.toUpperCase()}</option>)}
+                  </select>
+                </label>
+                <label className="field-label">
+                  Practice explanation
+                  <textarea className="field-textarea" value={explanation} onChange={e => setExplanation(e.target.value)} required maxLength={1200} disabled={busy} rows={3} />
+                </label>
+                {draft.timeSensitive && (
+                  <label className="field-label">
+                    Verified reference URL (optional)
+                    <input className="field-input" type="url" value={verifiedSource} onChange={e => setVerifiedSource(e.target.value)} placeholder="https://example.org/docs" disabled={busy} />
+                  </label>
+                )}
+              </div>
+            )}
+
+            <div className="ai-drawer-footer">
+              <label className="checkbox-row">
+                <input type="checkbox" checked={reviewed} onChange={e => setReviewed(e.target.checked)} disabled={busy} />
+                <span>I reviewed this material against the source passage.</span>
+              </label>
+              <div className="actions">
+                <button type="submit" className="btn" disabled={busy || !reviewed}>
+                  <CheckIcon size={15} weight="bold" aria-hidden="true" />
+                  <span>{busy ? 'Saving…' : 'Accept practice and review material'}</span>
+                </button>
+                <button type="button" className="btn btn-secondary" disabled={busy} onClick={reject}>
+                  Discard
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+      </div>
+    </aside>
   );
 }
 
-function DiscoveryRow({ discovery, bookId, bookTitle, disabled, onToggle }: {
+function IdeaDetailDrawer({
+  discovery,
+  bookId,
+  bookTitle,
+  index,
+  total,
+  disabled,
+  onPrev,
+  onNext,
+  onClose,
+  onToggle,
+  onOpenDraft,
+  onReadInBook,
+}: {
   discovery: AiDiscoveryItem;
   bookId: string;
   bookTitle: string;
+  index: number;
+  total: number;
   disabled: boolean;
-  onToggle: (id: string, selected: boolean) => Promise<void>;
+  onPrev: (() => void) | null;
+  onNext: (() => void) | null;
+  onClose: () => void;
+  onToggle: (selected: boolean) => void;
+  onOpenDraft: (() => void) | null;
+  onReadInBook: () => void;
 }) {
   const [contextUnit, setContextUnit] = useState<SourceUnit | null>(null);
   const [loadingContext, setLoadingContext] = useState(false);
   const [contextError, setContextError] = useState('');
-  const checkboxId = `discovery-${discovery.id}`;
 
   async function toggleContext() {
     if (contextUnit) { setContextUnit(null); return; }
@@ -204,69 +373,98 @@ function DiscoveryRow({ discovery, bookId, bookTitle, disabled, onToggle }: {
     }
   }
 
-  const draftBadge = discovery.suggestion?.status === 'accepted'
-    ? 'Accepted'
-    : discovery.status === 'generated'
-      ? 'Draft ready'
-      : discovery.status === 'skipped'
-        ? 'Not generated'
-        : null;
-
   return (
-    <div className={`discovery-row${discovery.selected ? ' is-selected' : ''}`}>
-      <div className="discovery-row-top">
-        <label className="discovery-check-label" htmlFor={checkboxId}>
-          <input
-            id={checkboxId}
-            type="checkbox"
-            checked={discovery.selected}
-            disabled={disabled}
-            onChange={event => { void onToggle(discovery.id, event.target.checked); }}
-          />
-          <span className="discovery-title">{discovery.title}</span>
-        </label>
-        <div className="discovery-badges">
-          {discovery.rank > 0 && <span className="pill-tag">#{discovery.rank}</span>}
-          <span className={`pill-tag${discovery.priority === 'essential' ? ' accent' : ''}`}>
-            {priorityLabels[discovery.priority]}
-          </span>
-          {draftBadge && <span className="pill-tag">{draftBadge}</span>}
+    <aside
+      className="reader-drawer drawer-right ai-detail-drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Idea details: ${discovery.title}`}
+    >
+      <div className="reader-drawer-head">
+        <div className="actions" style={{ gap: 8 }}>
+          <span className={`guide-badge badge-${discovery.priority}`}>{priorityLabels[discovery.priority]}</span>
+          <span className="field-hint" style={{ margin: 0 }}>{index + 1} of {total}</span>
+        </div>
+        <div className="actions" style={{ gap: 4 }}>
+          <button type="button" className="reader-turn-btn" aria-label="Previous idea" disabled={!onPrev} onClick={() => onPrev?.()}>
+            <ArrowLeftIcon size={14} aria-hidden="true" />
+          </button>
+          <button type="button" className="reader-turn-btn" aria-label="Next idea" disabled={!onNext} onClick={() => onNext?.()}>
+            <ArrowRightIcon size={14} aria-hidden="true" />
+          </button>
+          <button type="button" className="reader-bar-btn" aria-label="Close idea details" onClick={onClose}>
+            <XIcon size={17} aria-hidden="true" />
+          </button>
         </div>
       </div>
 
-      <p style={{ margin: 0, color: 'var(--ink-reading)', fontSize: 14, lineHeight: 1.55 }}>{discovery.reason}</p>
+      <div className="ai-drawer-body">
+        <div>
+          <p className="field-hint" style={{ margin: '0 0 4px' }}>{bookTitle} · {discovery.unit.location}</p>
+          <h2 className="ai-drawer-title">{discovery.title}</h2>
+        </div>
 
-      <details className="disclosure" style={{ paddingTop: 10 }}>
-        <summary>View verified quote ({bookTitle} · {discovery.unit.location})</summary>
-        <div style={{ display: 'grid', gap: 10, marginTop: 10 }}>
+        <section className="ai-drawer-section">
+          <h3 className="ai-drawer-label">Why it matters</h3>
+          <p style={{ margin: 0, lineHeight: 1.65, color: 'var(--ink-reading)' }}>{discovery.reason}</p>
+        </section>
+
+        <section className="ai-drawer-section">
+          <h3 className="ai-drawer-label">Verified quote from the book</h3>
           <blockquote className="quote-block">{discovery.quote}</blockquote>
-          <div className="actions" style={{ justifyContent: 'space-between' }}>
-            <span className="field-hint" style={{ margin: 0 }}>{bookTitle} · {discovery.unit.location}</span>
-            <button
-              type="button"
-              className="btn-ghost"
-              disabled={loadingContext}
-              aria-label={`${contextUnit ? 'Hide original context' : 'Inspect original context'} for ${discovery.title}`}
-              onClick={toggleContext}
-            >
-              {loadingContext ? 'Loading context…' : contextUnit ? 'Hide original context' : 'Inspect original context'}
+          <div className="actions" style={{ marginTop: 10 }}>
+            <button type="button" className="btn-ghost" style={{ padding: 0 }} onClick={onReadInBook}>
+              <BookOpenIcon size={14} aria-hidden="true" />
+              <span>Read in Book Reader</span>
+            </button>
+            <button type="button" className="btn-ghost" style={{ padding: 0 }} disabled={loadingContext} onClick={toggleContext}>
+              {loadingContext ? 'Loading…' : contextUnit ? 'Hide chapter text' : 'Inspect chapter text'}
             </button>
           </div>
-          {contextError && <div className="error-banner" role="alert">{contextError}</div>}
+          {contextError && <div className="error-banner" role="alert" style={{ marginTop: 8 }}>{contextError}</div>}
           {contextUnit && (
-            <div className="calm-note">
-              <p className="field-hint" style={{ margin: '0 0 8px' }}>{contextUnit.location}</p>
-              <textarea className="source-reader-textarea" style={{ minHeight: 150, margin: 0 }} value={contextUnit.text} readOnly rows={7} aria-label={`Original source context for ${discovery.title}`} />
+            <textarea
+              className="source-reader-textarea"
+              style={{ minHeight: 150, marginTop: 10 }}
+              value={contextUnit.text}
+              readOnly
+              rows={7}
+              aria-label={`Chapter text for ${discovery.title}`}
+            />
+          )}
+        </section>
+
+        <div className="ai-drawer-footer">
+          {discovery.status === 'generated' ? (
+            <div className="actions">
+              <span className="pill-tag accent">
+                {discovery.suggestion?.status === 'accepted' ? 'Accepted in Study' : 'Study draft ready'}
+              </span>
+              {onOpenDraft && (
+                <button type="button" className="btn" onClick={onOpenDraft}>
+                  Open draft <ArrowRightIcon size={14} aria-hidden="true" />
+                </button>
+              )}
             </div>
+          ) : (
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={discovery.selected}
+                disabled={disabled}
+                onChange={event => onToggle(event.target.checked)}
+              />
+              <span>Include this idea when generating practice &amp; recall drafts</span>
+            </label>
           )}
         </div>
-      </details>
-    </div>
+      </div>
+    </aside>
   );
 }
 
 export function AiWorkspaceView() {
-  const { view, activeBookId, setActiveBookId, navigate, openBookInStudy } = useStudy();
+  const { view, activeBookId, setActiveBookId, navigate, openBookInStudy, openBookReader } = useStudy();
   const [books, setBooks] = useState<LibraryBook[]>([]);
   const [config, setConfig] = useState<AiConfig | null>(null);
   const [preview, setPreview] = useState<AiPreview | null>(null);
@@ -275,6 +473,17 @@ export function AiWorkspaceView() {
   const [selectedRun, setSelectedRun] = useState('');
   const [providerId, setProviderId] = useState<AiProviderId | ''>('');
   const [presetId, setPresetId] = useState<AiPresetId>('balanced');
+
+  const [manualTab, setManualTab] = useState<'ideas' | 'drafts' | null>(null);
+  const [ideaFilter, setIdeaFilter] = useState<IdeaFilter>('all');
+  const [ideaGrouping, setIdeaGrouping] = useState<IdeaGrouping>('priority');
+  const [draftFilter, setDraftFilter] = useState<DraftFilter>('all');
+  const [activeIdeaId, setActiveIdeaId] = useState<string | null>(null);
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const [showRescan, setShowRescan] = useState(false);
+  const [showGenerateWhenPaused, setShowGenerateWhenPaused] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+
   const [stage1Consent, setStage1Consent] = useState(false);
   const [stage2Consent, setStage2Consent] = useState(false);
   const [confirmRecommend, setConfirmRecommend] = useState(false);
@@ -283,11 +492,11 @@ export function AiWorkspaceView() {
   const [updatingSelection, setUpdatingSelection] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-
   const selectedRunRef = useRef('');
-  const readyBooks = books.filter(item => item.status === 'ready');
+
+  const readyBooks = books.filter(book => book.status === 'ready');
   const book = readyBooks.find(item => item.id === activeBookId) ?? readyBooks[0] ?? null;
-  const bookId = book?.id ?? null;
+  const bookId = book?.id ?? '';
 
   const activeProvider = config?.providers.find(item => item.id === providerId)
     ?? config?.providers.find(item => item.id === config.defaultProvider)
@@ -297,24 +506,31 @@ export function AiWorkspaceView() {
     ?? activeProvider?.presets.find(item => item.id === activeProvider.defaultPreset)
     ?? activeProvider?.presets[0]
     ?? null;
-  const fastModel = activeProvider?.classifierModel
-    ?? activeProvider?.presets.find(item => item.id === 'fast')?.model
-    ?? activeProvider?.model
-    ?? null;
-  const activeLabel = activeProvider
-    ? (activePreset ? `${activeProvider.label} (${activePreset.model})` : activeProvider.label)
-    : '';
-  const fastLabel = activeProvider
-    ? (fastModel ? `${activeProvider.label} (${fastModel})` : activeProvider.label)
-    : '';
-
   const isTieredProvider = Boolean(activeProvider && activeProvider.id !== 'n8n');
-  const viewingTieredRun = page?.run.mode === 'tiered';
-  const showTieredControls = isTieredProvider && (!page || viewingTieredRun);
+  const viewingTieredRun = page ? page.run.mode === 'tiered' : isTieredProvider;
+  const showTieredControls = isTieredProvider && (!page || page.run.mode === 'tiered');
+
+  const activeLabel = activeProvider
+    ? (activePreset ? `${activeProvider.label} (${activePreset.model})` : `${activeProvider.label} (${activeProvider.model})`)
+    : (config?.provider ?? 'configured provider');
+  const fastLabel = activeProvider
+    ? `${activeProvider.label} (${activeProvider.classifierModel ?? activeProvider.model})`
+    : activeLabel;
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && (activeIdeaId || activeDraftId)) {
+        event.preventDefault();
+        setActiveIdeaId(null);
+        setActiveDraftId(null);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeIdeaId, activeDraftId]);
 
   const loadBooks = useCallback(async () => {
-    const list = await bookApi<LibraryBook[]>('/api/books');
-    setBooks(list);
+    setBooks(await bookApi<LibraryBook[]>('/api/books'));
   }, []);
 
   useEffect(() => {
@@ -360,6 +576,13 @@ export function AiWorkspaceView() {
     setStage2Consent(false);
     setConfirmRecommend(false);
     setRecommendation(null);
+    setManualTab(null);
+    setActiveIdeaId(null);
+    setActiveDraftId(null);
+    setShowRescan(false);
+    setShowGenerateWhenPaused(false);
+    setIdeaFilter('all');
+    setDraftFilter('all');
     if (!bookId) return;
     refreshBookAi(bookId).catch(err => setError(errorMessage(err)));
   }, [bookId, refreshBookAi]);
@@ -419,6 +642,7 @@ export function AiWorkspaceView() {
         }));
         selectedRunRef.current = created.id;
         setSelectedRun(created.id);
+        setShowRescan(false);
       } else if (kind === 'generate') {
         const targetRunId = selectedRunRef.current || selectedRun || page?.run.id;
         if (!targetRunId) return;
@@ -437,6 +661,7 @@ export function AiWorkspaceView() {
       }
       setStage1Consent(false);
       setStage2Consent(false);
+      setManualTab(null);
       await refreshBookAi(bookId);
     } catch (err) {
       setError(errorMessage(err));
@@ -455,38 +680,44 @@ export function AiWorkspaceView() {
         if (payload.preset === 'all') return { ...item, selected: true };
         if (payload.preset === 'none') return { ...item, selected: false };
         if (payload.preset === 'essential') return { ...item, selected: item.priority === 'essential' };
-        return { ...item, selected: item.priority !== 'optional' };
+        return { ...item, selected: item.priority === 'essential' || item.priority === 'useful' };
       });
       return { ...old, discoveries: nextDiscoveries };
     });
-    setStage2Consent(false);
     setUpdatingSelection(true);
     setError('');
     try {
       await bookApi(`/api/ai/runs/${selectedRun}/discoveries`, jsonOptions('PATCH', payload));
-      await loadPage(selectedRun);
     } catch (err) {
-      if (previous) setPage(old => old ? { ...old, discoveries: previous } : old);
+      if (previous) setPage(old => (old ? { ...old, discoveries: previous } : old));
       setError(errorMessage(err));
     } finally {
       setUpdatingSelection(false);
     }
   }
 
-  const discoveries = page?.discoveries ?? [];
+  const discoveries = useMemo(() => page?.discoveries ?? [], [page]);
+  const drafts = useMemo(() => page?.items ?? [], [page]);
+
   const selectedDiscoveriesCount = discoveries.filter(item => item.selected).length;
   const pendingSelectedCount = discoveries.filter(item => item.selected && item.status === 'discovered').length;
   const generatedDiscoveriesCount = discoveries.filter(item => item.status === 'generated').length;
+
+  const essentialCount = discoveries.filter(item => item.priority === 'essential').length;
+  const usefulCount = discoveries.filter(item => item.priority === 'useful').length;
+  const optionalCount = discoveries.filter(item => item.priority === 'optional').length;
+
+  const pendingDraftsCount = drafts.filter(item => item.status === 'draft').length;
+  const acceptedDraftsCount = drafts.filter(item => item.status === 'accepted').length;
+  const rejectedDraftsCount = drafts.filter(item => item.status === 'rejected').length;
 
   const ideasPerCall = preview?.tiered?.ideasPerCall ?? 2;
   const ideasPerStep = preview?.tiered?.ideasPerStep ?? 24;
   const nextStage2Ideas = Math.min(pendingSelectedCount, ideasPerStep);
   const nextStage2Calls = Math.ceil(nextStage2Ideas / ideasPerCall);
-  const totalStage2Calls = Math.ceil(pendingSelectedCount / ideasPerCall);
 
-  const stage1Complete = Boolean(viewingTieredRun && page && page.run.nextChunk >= page.run.totalChunks);
   const hasDiscoveries = viewingTieredRun && discoveries.length > 0;
-  const hasDrafts = Boolean(page && page.items.length > 0);
+  const hasDrafts = drafts.length > 0;
   const canContinueStage1 = Boolean(
     viewingTieredRun && page && ['paused', 'failed'].includes(page.run.status) && page.run.nextChunk < page.run.totalChunks,
   );
@@ -494,33 +725,75 @@ export function AiWorkspaceView() {
     page && page.run.mode !== 'tiered' && ['paused', 'failed'].includes(page.run.status),
   );
 
-  const step1State = stage1Complete ? 'done' : 'active';
-  const step2State = hasDrafts && pendingSelectedCount === 0 && stage1Complete
-    ? 'done'
-    : hasDiscoveries && (!running || page?.run.stage === 'curating')
-      ? 'active'
-      : 'pending';
-  const step3State = page?.run.stage === 'completed'
-    ? 'done'
-    : (running && page?.run.stage === 'generating') || hasDrafts
-      ? 'active'
-      : 'pending';
+  const defaultTab: 'ideas' | 'drafts' = !viewingTieredRun
+    ? 'drafts'
+    : hasDrafts && (pendingDraftsCount > 0 || pendingSelectedCount === 0)
+      ? 'drafts'
+      : 'ideas';
+  const activeTab: 'ideas' | 'drafts' = viewingTieredRun ? (manualTab ?? defaultTab) : 'drafts';
+
+  const filteredDiscoveries = useMemo(() => {
+    if (ideaFilter === 'all') return discoveries;
+    if (ideaFilter === 'selected') return discoveries.filter(item => item.selected);
+    return discoveries.filter(item => item.priority === ideaFilter);
+  }, [discoveries, ideaFilter]);
+
+  const groupedDiscoveries = useMemo(() => {
+    if (ideaGrouping === 'priority') {
+      return [{ heading: null as string | null, items: filteredDiscoveries }];
+    }
+    const groups = new Map<string, AiDiscoveryItem[]>();
+    for (const item of filteredDiscoveries) {
+      const key = item.unit.location || 'Book section';
+      const list = groups.get(key) ?? [];
+      list.push(item);
+      groups.set(key, list);
+    }
+    return Array.from(groups.entries()).map(([heading, items]) => ({ heading, items }));
+  }, [filteredDiscoveries, ideaGrouping]);
+
+  const filteredDrafts = useMemo(() => {
+    if (draftFilter === 'all') return drafts;
+    return drafts.filter(item => item.status === draftFilter);
+  }, [drafts, draftFilter]);
+
+  const activeIdeaIndex = activeIdeaId ? filteredDiscoveries.findIndex(item => item.id === activeIdeaId) : -1;
+  const activeIdea = activeIdeaIndex >= 0 ? filteredDiscoveries[activeIdeaIndex] : null;
+  const activeDraftIndex = activeDraftId ? filteredDrafts.findIndex(item => item.id === activeDraftId) : -1;
+  const activeDraft = activeDraftIndex >= 0 ? filteredDrafts[activeDraftIndex] : null;
 
   const recommendedPresetLabel = recommendation
     ? activeProvider?.presets.find(item => item.id === recommendation.preset)?.label ?? recommendation.preset
     : '';
 
+  // Decide which single clear Next Action mode sits at the top
+  const topActionMode: 'scan' | 'running' | 'paused' | 'generate' | 'review' | 'single' = !showTieredControls
+    ? 'single'
+    : running
+      ? 'running'
+      : showRescan || !hasDiscoveries
+        ? 'scan'
+        : canContinueStage1 && !showGenerateWhenPaused
+          ? 'paused'
+          : pendingSelectedCount > 0
+            ? 'generate'
+            : hasDrafts
+              ? 'review'
+              : 'generate';
+
   return (
     <section className={view === 'workspace' ? '' : 'is-hidden'} data-view="workspace" aria-labelledby="workspace-title">
-      <div className="view-header">
+      <div className="view-header" style={{ marginBottom: 18 }}>
         <div>
           <h1 id="workspace-title" tabIndex={-1}>AI Workspace</h1>
-          <p>
-            {showTieredControls
-              ? 'Scan the whole book cheaply first, pick the ideas worth mastering, then generate applied practice and recall cards.'
-              : 'Discover high-value passages in reading order and review AI-drafted practice and recall cards before accepting them.'}
-          </p>
+          <p>Scan a book for key ideas, pick the ones you want, and review study drafts.</p>
         </div>
+        {book && (
+          <button type="button" className="btn btn-secondary" onClick={() => openBookReader(book.id)}>
+            <BookOpenIcon size={16} aria-hidden="true" />
+            <span>{book.lastUnitId ? 'Continue reading' : 'Read book'}</span>
+          </button>
+        )}
       </div>
 
       {error && <div className="error-banner" role="alert"><span>{error}</span></div>}
@@ -528,446 +801,802 @@ export function AiWorkspaceView() {
       {readyBooks.length === 0 ? (
         <div className="panel-card empty-state">
           <h2>No books ready to analyze yet.</h2>
-          <p>Import a text-based PDF or EPUB in Library first, then return here to generate source-grounded study drafts.</p>
+          <p>Import a text-based PDF or EPUB in Library first, then return here to discover key ideas.</p>
           <button type="button" className="btn" onClick={() => navigate('library')}>Open Library</button>
         </div>
       ) : book && (
         <div className="workspace-grid">
-          {showTieredControls && (
-            <ol className="stage-strip" aria-label="Tiered study workflow steps">
-              <li className={`stage-step ${step1State}`}>
-                <span className="stage-num" aria-hidden="true">1</span>
-                <span>Discover &amp; rank (fast model)</span>
-              </li>
-              <li className={`stage-step ${step2State}`}>
-                <span className="stage-num" aria-hidden="true">2</span>
-                <span>Choose ideas locally</span>
-              </li>
-              <li className={`stage-step ${step3State}`}>
-                <span className="stage-num" aria-hidden="true">3</span>
-                <span>Generate &amp; review drafts</span>
-              </li>
-            </ol>
-          )}
-
-          <div className="panel-card">
-            <div className="ai-controls-grid" style={{ marginTop: 0 }}>
-              <label className="field-label" htmlFor="ai-book-select">
-                Book to analyze
-                <select
-                  id="ai-book-select"
-                  className="field-select"
-                  value={book.id}
-                  disabled={busy || running || recommending}
-                  onChange={event => setActiveBookId(event.target.value)}
-                >
-                  {readyBooks.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-                </select>
-              </label>
-
-              {config && config.providers.length > 1 && activeProvider && (
-                <label className="field-label" htmlFor="ai-provider-select">
-                  AI provider
-                  <select
-                    id="ai-provider-select"
-                    className="field-select"
-                    value={activeProvider.id}
-                    disabled={busy || running || recommending}
-                    onChange={event => {
-                      setProviderId(event.target.value as AiProviderId);
-                      setStage1Consent(false);
-                      setStage2Consent(false);
-                      setConfirmRecommend(false);
-                      setRecommendation(null);
-                    }}
-                  >
-                    {config.providers.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-                  </select>
-                </label>
-              )}
-
-              {!showTieredControls && activeProvider && activeProvider.presets.length > 0 && activePreset && (
-                <label className="field-label" htmlFor="ai-single-preset-select">
-                  Model preset
-                  <select
-                    id="ai-single-preset-select"
-                    className="field-select"
-                    value={activePreset.id}
-                    disabled={busy || running || recommending}
-                    onChange={event => {
-                      setPresetId(event.target.value as AiPresetId);
-                      setStage1Consent(false);
-                    }}
-                  >
-                    {activeProvider.presets.map(item => (
-                      <option key={item.id} value={item.id}>{item.label} ({item.model})</option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            </div>
-
-            {!config && !error && <p className="field-hint">Loading AI provider settings…</p>}
-            {config && !config.configured && (
-              <div className="calm-note" style={{ marginBottom: 14 }}>
-                <p><strong>AI provider not connected yet.</strong> {config.message}</p>
-              </div>
-            )}
-
-            {showTieredControls && preview?.tiered && activeProvider && (
-              <p className="field-hint" style={{ marginBottom: 14 }}>
-                <strong>Stage 1 (Fast discovery):</strong> {preview.totalChunks} text chunks · approximately {preview.tiered.discoveryCallsTotal} fast model calls with {fastLabel} (up to {preview.tiered.discoveryChunksPerStep} chunks / {preview.tiered.discoveryCallsPerStep} calls per step, plus 1 compact cross-book ranking pass when more than 3 ideas are found). You can pause anytime.
-              </p>
-            )}
-
-            {!showTieredControls && preview && (
-              <p className="field-hint" style={{ marginBottom: 14 }}>
-                {preview.totalChunks} text chunks · approximately {preview.totalCalls} model calls for the complete book. Each step sends up to 12 chunks (60,000 characters) in at most 6 calls, then pauses for your decision. The first step is estimated at {preview.charactersPerStep.toLocaleString()} characters.
-              </p>
-            )}
-
-            {config?.configured && activeProvider && (
-              <label className="checkbox-row" htmlFor="ai-stage1-consent" style={{ marginBottom: 16 }}>
-                <input
-                  id="ai-stage1-consent"
-                  type="checkbox"
-                  checked={stage1Consent}
-                  onChange={event => setStage1Consent(event.target.checked)}
-                  disabled={busy || running || recommending}
-                />
-                <span>
-                  {showTieredControls
-                    ? `Send this Stage 1 discovery step’s book text and attribution to ${fastLabel} (${activeProvider.destination}). Provider charges may apply.`
-                    : activeProvider.id === 'n8n'
-                      ? `Send this step’s book text and attribution to ${activeProvider.destination} and its configured provider, ${activeLabel}. Provider charges may apply.`
-                      : `Send this step’s book text and attribution to ${activeLabel} (${activeProvider.destination}). Provider charges may apply.`}
-                </span>
-              </label>
-            )}
-
-            <div className="actions">
-              {canContinueStage1 && (
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={!config?.configured || !stage1Consent || busy || recommending}
-                  onClick={() => runAction('continue')}
-                >
-                  <PlayIcon size={15} weight="fill" aria-hidden="true" />
-                  <span>{busy ? 'Working…' : 'Continue Stage 1 discovery'}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                className={canContinueStage1 ? 'btn btn-secondary' : 'btn'}
-                disabled={!config?.configured || !stage1Consent || busy || running || recommending}
-                onClick={() => runAction('start')}
+          {/* Slim Book & Provider strip */}
+          <div className="ai-slim-bar">
+            <label className="field-label ai-slim-field" htmlFor="ai-book-select">
+              Book to analyze
+              <select
+                id="ai-book-select"
+                className="field-select"
+                value={book.id}
+                disabled={busy || running || recommending}
+                onChange={event => setActiveBookId(event.target.value)}
               >
-                {!canContinueStage1 && <PlayIcon size={15} weight="fill" aria-hidden="true" />}
-                <span>
-                  {busy
-                    ? 'Working…'
-                    : showTieredControls
-                      ? (canContinueStage1 ? 'Start fresh discovery' : 'Start Stage 1 discovery')
-                      : 'Start new book analysis'}
-                </span>
-              </button>
-              {canContinueSingle && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={!config?.configured || !stage1Consent || busy || recommending}
-                  onClick={() => runAction('continue')}
-                >
-                  Continue analysis
-                </button>
-              )}
-              {running && (!viewingTieredRun || page?.run.stage === 'discovering') && (
-                <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => runAction('pause')}>
-                  <PauseIcon size={15} aria-hidden="true" />
-                  <span>{viewingTieredRun ? 'Pause discovery' : 'Pause analysis'}</span>
-                </button>
-              )}
-            </div>
+                {readyBooks.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+              </select>
+            </label>
 
-            {runs.length > 0 && (
-              <label className="field-label" htmlFor="ai-history-select" style={{ marginTop: 18, maxWidth: 420 }}>
-                Analysis history
+            {config && config.providers.length > 1 && activeProvider && (
+              <label className="field-label ai-slim-field" htmlFor="ai-provider-select">
+                AI provider
                 <select
-                  id="ai-history-select"
+                  id="ai-provider-select"
                   className="field-select"
-                  value={selectedRun}
-                  disabled={busy || running}
+                  value={activeProvider.id}
+                  disabled={busy || running || recommending}
                   onChange={event => {
-                    selectedRunRef.current = event.target.value;
-                    setSelectedRun(event.target.value);
-                    setPage(null);
+                    setProviderId(event.target.value as AiProviderId);
                     setStage1Consent(false);
                     setStage2Consent(false);
-                    loadPage(event.target.value).catch(err => setError(errorMessage(err)));
+                    setConfirmRecommend(false);
+                    setRecommendation(null);
                   }}
                 >
-                  {runs.map(run => (
-                    <option key={run.id} value={run.id}>
-                      {new Date(run.createdAt).toLocaleString()} · {run.mode === 'tiered' ? '2-stage' : '1-stage'} · {run.status}
-                    </option>
+                  {config.providers.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+                </select>
+              </label>
+            )}
+
+            {!showTieredControls && activeProvider && activeProvider.presets.length > 0 && activePreset && (
+              <label className="field-label ai-slim-field" htmlFor="ai-single-preset-select">
+                Model preset
+                <select
+                  id="ai-single-preset-select"
+                  className="field-select"
+                  value={activePreset.id}
+                  disabled={busy || running || recommending}
+                  onChange={event => {
+                    setPresetId(event.target.value as AiPresetId);
+                    setStage1Consent(false);
+                  }}
+                >
+                  {activeProvider.presets.map(item => (
+                    <option key={item.id} value={item.id}>{item.label} ({item.model})</option>
                   ))}
                 </select>
               </label>
             )}
+
+            <button
+              type="button"
+              className="btn-ghost ai-details-toggle"
+              aria-expanded={showDetails}
+              onClick={() => setShowDetails(v => !v)}
+            >
+              <SlidersHorizontalIcon size={15} aria-hidden="true" />
+              <span>Details &amp; history</span>
+            </button>
           </div>
 
-          {page && (
-            <div className="draft-list">
-              <div className="calm-note" role="status">
-                {viewingTieredRun ? (
-                  <>
-                    <p>
-                      <strong>
-                        {running && page.run.stage === 'discovering'
-                          ? 'Stage 1: Discovering ideas'
-                          : running && page.run.stage === 'generating'
-                            ? 'Stage 2: Generating study drafts'
-                            : page.run.stage === 'completed'
-                              ? 'Analysis complete'
-                              : page.run.status === 'failed'
-                                ? 'Analysis needs attention'
-                                : stage1Complete
-                                  ? 'Stage 1 discovery complete'
-                                  : 'Stage 1 paused'}
-                      </strong>{' '}
-                      · {page.run.nextChunk} / {page.run.totalChunks} chunks scanned · {discoveries.length} verified {discoveries.length === 1 ? 'idea' : 'ideas'}
-                    </p>
-                    <progress className="progress-native" max={page.run.totalChunks || 1} value={page.run.nextChunk} aria-label="Stage 1 discovery progress" />
-                    {canContinueStage1 && !page.run.error && (
-                      <p className="field-hint" style={{ marginTop: 6 }}>
-                        Paused at {page.run.nextChunk} of {page.run.totalChunks} chunks ({page.run.totalChunks - page.run.nextChunk} remaining). Check the Stage 1 consent box above and click <strong>Continue Stage 1 discovery</strong> to scan the rest of the book.
-                      </p>
-                    )}
-                    {(page.run.stage === 'generating' || page.run.targetCount > 0) && (
-                      <>
-                        <p className="field-hint" style={{ marginTop: 6 }}>
-                          Stage 2 drafts: {page.run.generated} / {page.run.targetCount || selectedDiscoveriesCount} selected ideas processed
-                        </p>
-                        <progress className="progress-native" max={page.run.targetCount || 1} value={page.run.generated} aria-label="Stage 2 generation progress" />
-                      </>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <p>
-                      <strong>
-                        {page.run.status === 'running' ? 'Analysing' : page.run.status === 'completed' ? 'Analysis complete' : page.run.status === 'failed' ? 'Analysis needs attention' : 'Analysis paused'}
-                      </strong>{' '}
-                      · {page.run.nextChunk} / {page.run.totalChunks} chunks checked
-                    </p>
-                    <progress className="progress-native" max={page.run.totalChunks || 1} value={page.run.nextChunk} aria-label="Book analysis progress" />
-                  </>
+          {showDetails && (
+            <div className="panel-card ai-details-panel">
+              <div className="ai-controls-grid" style={{ margin: 0 }}>
+                {runs.length > 0 && (
+                  <label className="field-label" htmlFor="ai-history-select">
+                    Analysis history
+                    <select
+                      id="ai-history-select"
+                      className="field-select"
+                      value={selectedRun}
+                      disabled={busy || running}
+                      onChange={event => {
+                        selectedRunRef.current = event.target.value;
+                        setSelectedRun(event.target.value);
+                        setPage(null);
+                        setStage1Consent(false);
+                        setStage2Consent(false);
+                        setManualTab(null);
+                        loadPage(event.target.value).catch(err => setError(errorMessage(err)));
+                      }}
+                    >
+                      {runs.map(run => (
+                        <option key={run.id} value={run.id}>
+                          {new Date(run.createdAt).toLocaleString()} · {run.mode === 'tiered' ? '2-stage' : '1-stage'} · {run.status}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 )}
-                {page.run.error && <p>{page.run.error}</p>}
-                {page.run.skipped > 0 && (
-                  <p className="field-hint">{page.run.skipped} {page.run.skipped === 1 ? 'item was' : 'items were'} not retained because the quote, format, or source support was invalid or a limit was reached.</p>
-                )}
-                <p className="field-hint">Freshness checks are off. Drafts reflect the book’s source text and require your review before entering Study.</p>
               </div>
-
-              {viewingTieredRun && !running && discoveries.length === 0 && (
-                <div className="panel-card empty-state">
-                  <h3>No usable passages discovered yet.</h3>
-                  <p>Continue Stage 1 if chunks remain, or start a fresh discovery pass.</p>
-                </div>
+              {preview?.tiered && showTieredControls && (
+                <p className="field-hint" style={{ margin: 0 }}>
+                  Technical estimate: {preview.totalChunks} chunks (~{preview.tiered.discoveryCallsTotal} fast calls with {fastLabel}; up to {preview.tiered.discoveryChunksPerStep} chunks/step). Stage 2 sends up to {ideasPerStep} ideas/step ({ideasPerCall} per call).
+                </p>
               )}
-
-              {hasDiscoveries && (
-                <div className="panel-card discovery-panel">
-                  <div className="discovery-head">
-                    <h2>Discovered ideas</h2>
-                    <span className="field-hint" style={{ margin: 0 }}>
-                      {selectedDiscoveriesCount} of {discoveries.length} selected · {generatedDiscoveriesCount} {generatedDiscoveriesCount === 1 ? 'draft' : 'drafts'} ready
-                    </span>
-                  </div>
-
-                  {!stage1Complete && (
-                    <p className="field-hint" style={{ margin: 0 }}>
-                      Partial coverage: Stage 1 has checked {page.run.nextChunk} of {page.run.totalChunks} chunks. You can continue Stage 1 above for whole-book ranking, or generate provisional drafts from these ideas now.
-                    </p>
-                  )}
-
-                  <div className="discovery-toolbar" role="group" aria-label="Quick idea selection">
-                    <button type="button" className="btn-ghost" disabled={busy || running || updatingSelection} onClick={() => updateDiscoverySelection({ action: 'preset', preset: 'essential' })}>Essential only</button>
-                    <button type="button" className="btn-ghost" disabled={busy || running || updatingSelection} onClick={() => updateDiscoverySelection({ action: 'preset', preset: 'recommended' })}>Recommended</button>
-                    <button type="button" className="btn-ghost" disabled={busy || running || updatingSelection} onClick={() => updateDiscoverySelection({ action: 'preset', preset: 'all' })}>Select all</button>
-                    <button type="button" className="btn-ghost" disabled={busy || running || updatingSelection} onClick={() => updateDiscoverySelection({ action: 'preset', preset: 'none' })}>Clear</button>
-                  </div>
-
-                  <fieldset className="discovery-fieldset">
-                    <legend className="visually-hidden">Discovered ideas to include in Stage 2 generation</legend>
-                    {discoveries.map(item => (
-                      <DiscoveryRow
-                        key={item.id}
-                        discovery={item}
-                        bookId={book.id}
-                        bookTitle={book.title}
-                        disabled={busy || running || updatingSelection}
-                        onToggle={(discoveryId, selected) => updateDiscoverySelection({ action: 'toggle', discoveryId, selected })}
-                      />
-                    ))}
-                  </fieldset>
-
-                  {activeProvider && activeProvider.id !== 'n8n' && (
-                    <div className="stage2-box">
-                      <h3>Stage 2: Generate practice &amp; recall drafts</h3>
-
-                      <div className="ai-controls-grid" style={{ margin: 0 }}>
-                        {activeProvider.presets.length > 0 && activePreset && (
-                          <label className="field-label" htmlFor="ai-stage2-preset-select">
-                            Stage 2 model preset
-                            <select
-                              id="ai-stage2-preset-select"
-                              className="field-select"
-                              value={activePreset.id}
-                              disabled={busy || running || recommending}
-                              onChange={event => {
-                                setPresetId(event.target.value as AiPresetId);
-                                setStage2Consent(false);
-                              }}
-                            >
-                              {activeProvider.presets.map(item => (
-                                <option key={item.id} value={item.id}>{item.label} ({item.model})</option>
-                              ))}
-                            </select>
-                          </label>
-                        )}
-                      </div>
-
-                      {activePreset && <p className="field-hint" style={{ margin: 0 }}>{activePreset.summary}</p>}
-
-                      {activeProvider.classifierModel && !confirmRecommend && (
-                        <div>
-                          <button
-                            type="button"
-                            className="btn-ghost"
-                            disabled={busy || running || recommending}
-                            onClick={() => setConfirmRecommend(true)}
-                          >
-                            <SparkleIcon size={15} aria-hidden="true" />
-                            <span>Recommend preset for this book…</span>
-                          </button>
-                        </div>
-                      )}
-
-                      {activeProvider.classifierModel && confirmRecommend && (
-                        <div className="calm-note">
-                          <p>
-                            Send up to 3 short excerpts (at most 4,500 characters) from <strong>{book.title}</strong> to {activeProvider.label} ({activeProvider.classifierModel}) at {activeProvider.destination} to suggest a Stage 2 preset. Provider charges may apply.
-                          </p>
-                          <div className="actions">
-                            <button type="button" className="btn btn-secondary" disabled={recommending || busy || running} onClick={recommendPreset}>
-                              {recommending ? 'Checking sample…' : 'Get recommendation'}
-                            </button>
-                            <button type="button" className="btn-ghost" disabled={recommending} onClick={() => setConfirmRecommend(false)}>
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {recommendation && recommendation.provider === activeProvider.id && (
-                        <div className="calm-note" role="status">
-                          <p><strong>Recommended: {recommendedPresetLabel} ({recommendation.recommendedModel})</strong> · {complexityLabels[recommendation.complexity]}</p>
-                          <p>{recommendation.reason}</p>
-                          <p className="field-hint">
-                            Checked {recommendation.excerptCount} sample {recommendation.excerptCount === 1 ? 'excerpt' : 'excerpts'} ({recommendation.sampledChars.toLocaleString()} characters) with {recommendation.classifierModel}. You can still pick any Stage 2 preset before generating.
-                          </p>
-                        </div>
-                      )}
-
-                      <p className="field-hint" style={{ margin: 0 }}>
-                        {pendingSelectedCount > 0
-                          ? `Ready to generate drafts for ${pendingSelectedCount} selected ${pendingSelectedCount === 1 ? 'idea' : 'ideas'} (~${totalStage2Calls} ${totalStage2Calls === 1 ? 'call' : 'calls'} total; this step sends ${nextStage2Ideas} ${nextStage2Ideas === 1 ? 'idea' : 'ideas'} in ${nextStage2Calls} ${nextStage2Calls === 1 ? 'call' : 'calls'} with verified quotes and surrounding source context).`
-                          : 'Select at least one idea without a draft above to generate study material.'}
-                      </p>
-
-                      {pendingSelectedCount > 0 && (
-                        <label className="checkbox-row" htmlFor="ai-stage2-consent">
-                          <input
-                            id="ai-stage2-consent"
-                            type="checkbox"
-                            checked={stage2Consent}
-                            onChange={event => setStage2Consent(event.target.checked)}
-                            disabled={busy || running || recommending}
-                          />
-                          <span>
-                            Send {nextStage2Ideas} selected {nextStage2Ideas === 1 ? 'idea' : 'ideas'} and surrounding book context to {activeLabel} ({activeProvider.destination}). Provider charges may apply.
-                          </span>
-                        </label>
-                      )}
-
-                      <div className="actions">
-                        <button
-                          type="button"
-                          className="btn"
-                          disabled={!config?.configured || pendingSelectedCount === 0 || !stage2Consent || busy || running || recommending}
-                          onClick={() => runAction('generate')}
-                        >
-                          <SparkleIcon size={15} weight="fill" aria-hidden="true" />
-                          <span>
-                            {busy
-                              ? 'Working…'
-                              : page.run.stage === 'generating' && ['paused', 'failed'].includes(page.run.status)
-                                ? `Continue generating (${pendingSelectedCount} left)`
-                                : `Generate study drafts (${pendingSelectedCount})`}
-                          </span>
-                        </button>
-                        {running && page.run.stage === 'generating' && (
-                          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => runAction('pause')}>
-                            <PauseIcon size={15} aria-hidden="true" />
-                            <span>Pause generation</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
+              {page && page.run.skipped > 0 && (
+                <p className="field-hint" style={{ margin: 0 }}>
+                  {page.run.skipped} {page.run.skipped === 1 ? 'item was' : 'items were'} skipped because the quote was not an exact match in the book text.
+                </p>
               )}
-
-              {!viewingTieredRun && page.items.length === 0 && !running && (
-                <div className="panel-card empty-state">
-                  <h3>No usable drafts in the completed portion yet.</h3>
-                  <p>Continue the analysis if text remains, or switch model preset and start a fresh pass.</p>
-                </div>
-              )}
-
-              {viewingTieredRun && page.items.length > 0 && (
-                <h2 className="drafts-section-title">Study drafts to review</h2>
-              )}
-
-              {page.items.map(draft => (
-                <DraftCard
-                  key={`${draft.id}:${draft.status}`}
-                  draft={draft}
-                  bookId={book.id}
-                  bookTitle={book.title}
-                  onDone={() => refreshBookAi(book.id)}
-                  onOpenStudy={() => openBookInStudy(book.id, 'practice')}
-                />
-              ))}
-
-              {page.nextCursor && (
+              <p className="field-hint" style={{ margin: 0 }}>
+                Freshness checks are off. Every quote is re-verified verbatim against SQLite before showing here, and drafts only enter Study after you accept them.
+              </p>
+              {showTieredControls && hasDiscoveries && !running && (
                 <div>
                   <button
                     type="button"
-                    className="btn btn-secondary"
-                    disabled={busy || running}
-                    onClick={() => loadPage(selectedRun, page.nextCursor!).catch(err => setError(errorMessage(err)))}
+                    className="btn-ghost"
+                    style={{ padding: 0 }}
+                    onClick={() => { setShowRescan(true); setShowDetails(false); }}
                   >
-                    Load more drafts
+                    Start a fresh book scan…
                   </button>
                 </div>
               )}
             </div>
           )}
+
+          {/* ONE Plain-English Next Action Card */}
+          <div className="panel-card ai-next-card">
+            {!config && !error && <p className="field-hint" style={{ margin: 0 }}>Loading AI provider settings…</p>}
+
+            {config && !config.configured && (
+              <div className="calm-note">
+                <p><strong>AI provider not connected yet.</strong> {config.message}</p>
+              </div>
+            )}
+
+            {page?.run.error && (
+              <div className="error-banner" role="alert" style={{ marginBottom: 4 }}>
+                <span>{page.run.error}</span>
+              </div>
+            )}
+
+            {config?.configured && topActionMode === 'running' && page && (
+              <div className="ai-next-stack" role="status">
+                <div className="actions" style={{ justifyContent: 'space-between' }}>
+                  <div>
+                    <h2 className="ai-next-title">
+                      {page.run.stage === 'generating' ? 'Generating study drafts…' : 'Scanning this book for key ideas…'}
+                    </h2>
+                    <p className="field-hint" style={{ margin: '4px 0 0' }}>
+                      {page.run.stage === 'generating'
+                        ? `${page.run.generated} of ${page.run.targetCount || selectedDiscoveriesCount} drafts ready`
+                        : `${page.run.nextChunk} of ${page.run.totalChunks} parts scanned · ${discoveries.length} ideas found so far`}
+                    </p>
+                  </div>
+                  <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => runAction('pause')}>
+                    <PauseIcon size={15} aria-hidden="true" />
+                    <span>Pause</span>
+                  </button>
+                </div>
+                <progress
+                  className="progress-native"
+                  max={page.run.stage === 'generating' ? (page.run.targetCount || 1) : (page.run.totalChunks || 1)}
+                  value={page.run.stage === 'generating' ? page.run.generated : page.run.nextChunk}
+                  aria-label={page.run.stage === 'generating' ? 'Stage 2 generation progress' : 'Stage 1 discovery progress'}
+                />
+              </div>
+            )}
+
+            {config?.configured && topActionMode === 'scan' && activeProvider && (
+              <div className="ai-next-stack">
+                <div className="actions" style={{ justifyContent: 'space-between' }}>
+                  <div>
+                    <h2 className="ai-next-title">
+                      {hasDiscoveries ? 'Start a fresh book scan' : 'Scan this book to find its key ideas'}
+                    </h2>
+                    <p className="field-hint" style={{ margin: '4px 0 0' }}>
+                      Uses {fastLabel} to find and rank the most important passages. You choose which ideas to turn into study material.
+                    </p>
+                  </div>
+                  {showRescan && hasDiscoveries && (
+                    <button type="button" className="btn-ghost" onClick={() => setShowRescan(false)}>Cancel</button>
+                  )}
+                </div>
+
+                <label className="checkbox-row" htmlFor="ai-stage1-consent">
+                  <input
+                    id="ai-stage1-consent"
+                    type="checkbox"
+                    checked={stage1Consent}
+                    onChange={event => setStage1Consent(event.target.checked)}
+                    disabled={busy || running || recommending}
+                  />
+                  <span>
+                    Send this Stage 1 discovery step’s book text and attribution to {fastLabel} ({activeProvider.destination}). Provider charges may apply.
+                  </span>
+                </label>
+
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={!stage1Consent || busy || running || recommending}
+                    onClick={() => runAction('start')}
+                  >
+                    <PlayIcon size={15} weight="fill" aria-hidden="true" />
+                    <span>{busy ? 'Working…' : 'Start Stage 1 discovery'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {config?.configured && topActionMode === 'paused' && page && activeProvider && (
+              <div className="ai-next-stack">
+                <div className="actions" style={{ justifyContent: 'space-between' }}>
+                  <div>
+                    <h2 className="ai-next-title">
+                      Scan paused · {page.run.nextChunk} of {page.run.totalChunks} parts checked
+                    </h2>
+                    <p className="field-hint" style={{ margin: '4px 0 0' }}>
+                      {discoveries.length} ideas found so far. Finish the scan for full-book ranking, or generate drafts from what you have.
+                    </p>
+                  </div>
+                  {pendingSelectedCount > 0 && (
+                    <button type="button" className="btn-ghost" onClick={() => setShowGenerateWhenPaused(true)}>
+                      Generate drafts now ({pendingSelectedCount}) →
+                    </button>
+                  )}
+                </div>
+
+                <progress className="progress-native" max={page.run.totalChunks || 1} value={page.run.nextChunk} aria-label="Stage 1 discovery progress" />
+
+                <label className="checkbox-row" htmlFor="ai-stage1-consent">
+                  <input
+                    id="ai-stage1-consent"
+                    type="checkbox"
+                    checked={stage1Consent}
+                    onChange={event => setStage1Consent(event.target.checked)}
+                    disabled={busy || running || recommending}
+                  />
+                  <span>
+                    Send this Stage 1 discovery step’s book text and attribution to {fastLabel} ({activeProvider.destination}). Provider charges may apply.
+                  </span>
+                </label>
+
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={!stage1Consent || busy || recommending}
+                    onClick={() => runAction('continue')}
+                  >
+                    <PlayIcon size={15} weight="fill" aria-hidden="true" />
+                    <span>{busy ? 'Working…' : 'Continue Stage 1 discovery'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={!stage1Consent || busy || recommending}
+                    onClick={() => runAction('start')}
+                  >
+                    Start fresh discovery
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {config?.configured && topActionMode === 'generate' && activeProvider && (
+              <div className="ai-next-stack">
+                <div className="actions" style={{ justifyContent: 'space-between' }}>
+                  <div>
+                    <h2 className="ai-next-title">
+                      {pendingSelectedCount > 0
+                        ? `Generate practice & recall drafts (${pendingSelectedCount} selected)`
+                        : 'Select ideas below to generate study drafts'}
+                    </h2>
+                    <p className="field-hint" style={{ margin: '4px 0 0' }}>
+                      {selectedDiscoveriesCount} of {discoveries.length} ideas selected · {generatedDiscoveriesCount} {generatedDiscoveriesCount === 1 ? 'draft' : 'drafts'} ready
+                    </p>
+                  </div>
+                  {canContinueStage1 && (
+                    <button type="button" className="btn-ghost" onClick={() => setShowGenerateWhenPaused(false)}>
+                      ← Back to continue scan
+                    </button>
+                  )}
+                </div>
+
+                <div className="ai-generate-row">
+                  {activeProvider.presets.length > 0 && activePreset && (
+                    <label className="field-label ai-slim-field" htmlFor="ai-stage2-preset-select">
+                      Stage 2 model preset
+                      <select
+                        id="ai-stage2-preset-select"
+                        className="field-select"
+                        value={activePreset.id}
+                        disabled={busy || running || recommending}
+                        onChange={event => {
+                          setPresetId(event.target.value as AiPresetId);
+                          setStage2Consent(false);
+                        }}
+                      >
+                        {activeProvider.presets.map(item => (
+                          <option key={item.id} value={item.id}>{item.label} ({item.model})</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  {activeProvider.classifierModel && !confirmRecommend && (
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      style={{ alignSelf: 'flex-end', marginBottom: 4 }}
+                      disabled={busy || running || recommending}
+                      onClick={() => setConfirmRecommend(true)}
+                    >
+                      <SparkleIcon size={15} aria-hidden="true" />
+                      <span>Recommend preset for this book…</span>
+                    </button>
+                  )}
+                </div>
+
+                {activeProvider.classifierModel && confirmRecommend && (
+                  <div className="calm-note">
+                    <p>
+                      Send up to 3 short excerpts (at most 4,500 characters) from <strong>{book.title}</strong> to {activeProvider.label} ({activeProvider.classifierModel}) at {activeProvider.destination} to suggest a Stage 2 preset. Provider charges may apply.
+                    </p>
+                    <div className="actions">
+                      <button type="button" className="btn btn-secondary" disabled={recommending || busy || running} onClick={recommendPreset}>
+                        {recommending ? 'Checking sample…' : 'Get recommendation'}
+                      </button>
+                      <button type="button" className="btn-ghost" disabled={recommending} onClick={() => setConfirmRecommend(false)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {recommendation && recommendation.provider === activeProvider.id && (
+                  <div className="calm-note" role="status">
+                    <p><strong>Recommended: {recommendedPresetLabel} ({recommendation.recommendedModel})</strong> · {complexityLabels[recommendation.complexity]}</p>
+                    <p>{recommendation.reason}</p>
+                  </div>
+                )}
+
+                {pendingSelectedCount > 0 && (
+                  <label className="checkbox-row" htmlFor="ai-stage2-consent">
+                    <input
+                      id="ai-stage2-consent"
+                      type="checkbox"
+                      checked={stage2Consent}
+                      onChange={event => setStage2Consent(event.target.checked)}
+                      disabled={busy || running || recommending}
+                    />
+                    <span>
+                      Send {nextStage2Ideas} selected {nextStage2Ideas === 1 ? 'idea' : 'ideas'} and surrounding book context to {activeLabel} ({activeProvider.destination}) (~{nextStage2Calls} {nextStage2Calls === 1 ? 'call' : 'calls'}). Provider charges may apply.
+                    </span>
+                  </label>
+                )}
+
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={pendingSelectedCount === 0 || !stage2Consent || busy || running || recommending}
+                    onClick={() => runAction('generate')}
+                  >
+                    <SparkleIcon size={15} weight="fill" aria-hidden="true" />
+                    <span>
+                      {busy ? 'Working…' : `Generate study drafts (${pendingSelectedCount})`}
+                    </span>
+                  </button>
+                  {hasDrafts && (
+                    <button type="button" className="btn btn-secondary" onClick={() => setManualTab('drafts')}>
+                      View drafts ({drafts.length})
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {config?.configured && topActionMode === 'review' && (
+              <div className="ai-next-stack">
+                <div className="actions" style={{ justifyContent: 'space-between' }}>
+                  <div>
+                    <h2 className="ai-next-title">
+                      {pendingDraftsCount > 0
+                        ? `${pendingDraftsCount} ${pendingDraftsCount === 1 ? 'draft' : 'drafts'} ready to review`
+                        : `All drafts reviewed · ${acceptedDraftsCount} accepted into Study`}
+                    </h2>
+                    <p className="field-hint" style={{ margin: '4px 0 0' }}>
+                      Click any card below to check its quote, edit wording if needed, and accept it into Practice &amp; Review.
+                    </p>
+                  </div>
+                  <div className="actions">
+                    {pendingDraftsCount > 0 && (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setManualTab('drafts');
+                          const firstPending = drafts.find(item => item.status === 'draft');
+                          if (firstPending) setActiveDraftId(firstPending.id);
+                        }}
+                      >
+                        <span>Review next draft</span>
+                        <ArrowRightIcon size={15} aria-hidden="true" />
+                      </button>
+                    )}
+                    {acceptedDraftsCount > 0 && (
+                      <button type="button" className="btn btn-secondary" onClick={() => openBookInStudy(book.id, 'practice')}>
+                        Open in Study <ArrowRightIcon size={14} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {config?.configured && topActionMode === 'single' && activeProvider && (
+              <div className="ai-next-stack">
+                <div>
+                  <h2 className="ai-next-title">
+                    {page?.run.status === 'completed'
+                      ? 'Analysis complete'
+                      : page?.run.status === 'running'
+                        ? 'Analysing book…'
+                        : 'Analyze this book'}
+                  </h2>
+                  {preview && (
+                    <p className="field-hint" style={{ margin: '4px 0 0' }}>
+                      {page
+                        ? `${page.run.nextChunk} of ${page.run.totalChunks} chunks checked`
+                        : `${preview.totalChunks} text chunks · approximately ${preview.totalCalls} calls`}
+                    </p>
+                  )}
+                </div>
+
+                {page && (
+                  <progress className="progress-native" max={page.run.totalChunks || 1} value={page.run.nextChunk} aria-label="Book analysis progress" />
+                )}
+
+                <label className="checkbox-row" htmlFor="ai-stage1-consent">
+                  <input
+                    id="ai-stage1-consent"
+                    type="checkbox"
+                    checked={stage1Consent}
+                    onChange={event => setStage1Consent(event.target.checked)}
+                    disabled={busy || running || recommending}
+                  />
+                  <span>
+                    {activeProvider.id === 'n8n'
+                      ? `Send this step’s book text and attribution to ${activeProvider.destination} and its configured provider, ${activeLabel}. Provider charges may apply.`
+                      : `Send this step’s book text and attribution to ${activeLabel} (${activeProvider.destination}). Provider charges may apply.`}
+                  </span>
+                </label>
+
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={!stage1Consent || busy || running || recommending}
+                    onClick={() => runAction('start')}
+                  >
+                    <PlayIcon size={15} weight="fill" aria-hidden="true" />
+                    <span>{busy ? 'Working…' : 'Start new book analysis'}</span>
+                  </button>
+                  {canContinueSingle && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={!stage1Consent || busy || recommending}
+                      onClick={() => runAction('continue')}
+                    >
+                      Continue analysis
+                    </button>
+                  )}
+                  {running && (
+                    <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => runAction('pause')}>
+                      <PauseIcon size={15} aria-hidden="true" />
+                      <span>Pause analysis</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Two simple views: Ideas grid vs Drafts grid */}
+          {page && (hasDiscoveries || hasDrafts) && (
+            <div className="ai-collection-shell">
+              {viewingTieredRun && (
+                <div className="ai-view-bar">
+                  <div className="segmented-bar" role="tablist" aria-label="Workspace items">
+                    <button
+                      type="button"
+                      role="tab"
+                      className={`segmented-tab${activeTab === 'ideas' ? ' active' : ''}`}
+                      aria-selected={activeTab === 'ideas'}
+                      onClick={() => setManualTab('ideas')}
+                    >
+                      Ideas ({discoveries.length})
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      className={`segmented-tab${activeTab === 'drafts' ? ' active' : ''}`}
+                      aria-selected={activeTab === 'drafts'}
+                      onClick={() => setManualTab('drafts')}
+                    >
+                      Drafts ({drafts.length})
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* IDEAS CARD GRID */}
+              {viewingTieredRun && activeTab === 'ideas' && (
+                <section role="tabpanel" aria-label="Discovered ideas" style={{ display: 'grid', gap: 14 }}>
+                  <div className="ai-filter-row">
+                    <div className="study-scope-chips" role="group" aria-label="Filter ideas">
+                      {(
+                        [
+                          { id: 'all', label: `All (${discoveries.length})` },
+                          { id: 'essential', label: `Essential (${essentialCount})` },
+                          { id: 'useful', label: `Useful (${usefulCount})` },
+                          ...(optionalCount > 0 ? [{ id: 'optional' as const, label: `Optional (${optionalCount})` }] : []),
+                          { id: 'selected', label: `Selected (${selectedDiscoveriesCount})` },
+                        ] as { id: IdeaFilter; label: string }[]
+                      ).map(pill => (
+                        <button
+                          key={pill.id}
+                          type="button"
+                          className={`scope-chip${ideaFilter === pill.id ? ' active' : ''}`}
+                          aria-pressed={ideaFilter === pill.id}
+                          onClick={() => setIdeaFilter(pill.id)}
+                        >
+                          {pill.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="toc-filter" role="group" aria-label="Order ideas">
+                      <button
+                        type="button"
+                        className={`toc-filter-btn${ideaGrouping === 'priority' ? ' active' : ''}`}
+                        aria-pressed={ideaGrouping === 'priority'}
+                        onClick={() => setIdeaGrouping('priority')}
+                      >
+                        By priority
+                      </button>
+                      <button
+                        type="button"
+                        className={`toc-filter-btn${ideaGrouping === 'chapter' ? ' active' : ''}`}
+                        aria-pressed={ideaGrouping === 'chapter'}
+                        onClick={() => setIdeaGrouping('chapter')}
+                      >
+                        By chapter
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="actions" style={{ justifyContent: 'space-between' }}>
+                    <h2 className="ai-grid-heading">Discovered ideas</h2>
+                    <div className="discovery-toolbar" role="group" aria-label="Quick idea selection">
+                      <button type="button" className="btn-ghost" disabled={busy || running || updatingSelection} onClick={() => updateDiscoverySelection({ action: 'preset', preset: 'essential' })}>Essential only</button>
+                      <button type="button" className="btn-ghost" disabled={busy || running || updatingSelection} onClick={() => updateDiscoverySelection({ action: 'preset', preset: 'recommended' })}>Recommended</button>
+                      <button type="button" className="btn-ghost" disabled={busy || running || updatingSelection} onClick={() => updateDiscoverySelection({ action: 'preset', preset: 'all' })}>Select all</button>
+                      <button type="button" className="btn-ghost" disabled={busy || running || updatingSelection} onClick={() => updateDiscoverySelection({ action: 'preset', preset: 'none' })}>Clear</button>
+                    </div>
+                  </div>
+
+                  {filteredDiscoveries.length === 0 ? (
+                    <div className="panel-card empty-state">
+                      <p>No ideas match this filter.</p>
+                      <button type="button" className="btn btn-secondary" onClick={() => setIdeaFilter('all')}>
+                        Show all ({discoveries.length})
+                      </button>
+                    </div>
+                  ) : (
+                    groupedDiscoveries.map(group => (
+                      <div key={group.heading ?? 'all'} style={{ display: 'grid', gap: 10 }}>
+                        {group.heading && <h3 className="ai-group-heading">{group.heading}</h3>}
+                        <div className="ai-card-grid">
+                          {group.items.map(item => {
+                            const isGenerated = item.status === 'generated';
+                            return (
+                              <article
+                                key={item.id}
+                                className={`ai-grid-card${item.selected ? ' is-selected' : ''}${activeIdeaId === item.id ? ' is-active' : ''}`}
+                              >
+                                <div className="ai-grid-card-top">
+                                  <div className="actions" style={{ gap: 6 }}>
+                                    <span className={`guide-badge badge-${item.priority}`}>{priorityLabels[item.priority]}</span>
+                                    {isGenerated && (
+                                      <span className="pill-tag">
+                                        {item.suggestion?.status === 'accepted' ? 'Accepted' : 'Draft ready'}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <input
+                                    type="checkbox"
+                                    className="ai-grid-check"
+                                    aria-label={item.title}
+                                    checked={item.selected}
+                                    disabled={busy || running || updatingSelection || isGenerated}
+                                    onChange={event => updateDiscoverySelection({
+                                      action: 'toggle',
+                                      discoveryId: item.id,
+                                      selected: event.target.checked,
+                                    })}
+                                  />
+                                </div>
+
+                                <button
+                                  type="button"
+                                  className="ai-grid-card-trigger"
+                                  onClick={() => setActiveIdeaId(item.id)}
+                                >
+                                  <h3 className="ai-grid-card-title">{item.title}</h3>
+                                  <span className="ai-grid-card-meta">{item.unit.location}</span>
+                                  <p className="ai-grid-card-excerpt">{item.reason}</p>
+                                  <span className="ai-grid-card-cue">Inspect details →</span>
+                                </button>
+                              </article>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </section>
+              )}
+
+              {/* DRAFTS CARD GRID */}
+              {(!viewingTieredRun || activeTab === 'drafts') && (
+                <section role="tabpanel" aria-label="Study drafts to review" style={{ display: 'grid', gap: 14 }}>
+                  <div className="ai-filter-row">
+                    <h2 className="ai-grid-heading">Study drafts to review</h2>
+                    {drafts.length > 1 && (
+                      <div className="study-scope-chips" role="group" aria-label="Filter drafts" style={{ flex: '0 1 auto' }}>
+                        {(
+                          [
+                            { id: 'all', label: `All (${drafts.length})` },
+                            { id: 'draft', label: `Needs review (${pendingDraftsCount})` },
+                            { id: 'accepted', label: `Accepted (${acceptedDraftsCount})` },
+                            ...(rejectedDraftsCount > 0 ? [{ id: 'rejected' as const, label: `Discarded (${rejectedDraftsCount})` }] : []),
+                          ] as { id: DraftFilter; label: string }[]
+                        ).map(pill => (
+                          <button
+                            key={pill.id}
+                            type="button"
+                            className={`scope-chip${draftFilter === pill.id ? ' active' : ''}`}
+                            aria-pressed={draftFilter === pill.id}
+                            onClick={() => setDraftFilter(pill.id)}
+                          >
+                            {pill.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {filteredDrafts.length === 0 ? (
+                    <div className="panel-card empty-state">
+                      <h3>{drafts.length === 0 ? 'No study drafts generated yet.' : 'No drafts match this filter.'}</h3>
+                      <p>
+                        {drafts.length === 0
+                          ? 'Pick the ideas you want from the Ideas grid, then generate drafts above.'
+                          : 'Switch filter to see your other drafts.'}
+                      </p>
+                      {drafts.length === 0 && hasDiscoveries && (
+                        <button type="button" className="btn btn-secondary" onClick={() => setManualTab('ideas')}>
+                          Browse ideas ({discoveries.length})
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="ai-card-grid">
+                      {filteredDrafts.map(draft => {
+                        const statusText = draft.status === 'accepted' ? 'Accepted' : draft.status === 'rejected' ? 'Discarded' : 'Needs review';
+                        return (
+                          <article
+                            key={`${draft.id}:${draft.status}`}
+                            className={`ai-grid-card draft-card${activeDraftId === draft.id ? ' is-active' : ''}`}
+                          >
+                            <div className="ai-grid-card-top">
+                              <span className={`pill-tag${draft.status === 'accepted' ? ' accent' : ''}`}>{statusText}</span>
+                              <span className="ai-grid-card-meta">{draft.unit.location}</span>
+                            </div>
+                            <button
+                              type="button"
+                              className="ai-grid-card-trigger"
+                              onClick={() => setActiveDraftId(draft.id)}
+                            >
+                              <h3 className="ai-grid-card-title">{draft.title}</h3>
+                              <p className="ai-grid-card-excerpt">{draft.question}</p>
+                              <span className="ai-grid-card-cue">
+                                {draft.status === 'accepted' ? 'View or open in Study →' : 'Review & accept →'}
+                              </span>
+                            </button>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {page.nextCursor && (
+                    <div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={busy || running}
+                        onClick={() => loadPage(selectedRun, page.nextCursor!).catch(err => setError(errorMessage(err)))}
+                      >
+                        Load more drafts
+                      </button>
+                    </div>
+                  )}
+                </section>
+              )}
+            </div>
+          )}
+
+          {page && !running && !hasDiscoveries && !hasDrafts && (
+            <div className="panel-card empty-state">
+              <h3>No usable ideas found in the scanned portion yet.</h3>
+              <p>Continue scanning if parts remain, or start a fresh pass.</p>
+            </div>
+          )}
         </div>
+      )}
+
+      {(activeIdea || activeDraft) && (
+        <div
+          className="reader-backdrop"
+          aria-hidden="true"
+          onClick={() => {
+            setActiveIdeaId(null);
+            setActiveDraftId(null);
+          }}
+        />
+      )}
+
+      {book && activeIdea && (
+        <IdeaDetailDrawer
+          key={activeIdea.id}
+          discovery={activeIdea}
+          bookId={book.id}
+          bookTitle={book.title}
+          index={activeIdeaIndex}
+          total={filteredDiscoveries.length}
+          disabled={busy || running || updatingSelection}
+          onPrev={activeIdeaIndex > 0 ? () => setActiveIdeaId(filteredDiscoveries[activeIdeaIndex - 1].id) : null}
+          onNext={activeIdeaIndex < filteredDiscoveries.length - 1 ? () => setActiveIdeaId(filteredDiscoveries[activeIdeaIndex + 1].id) : null}
+          onClose={() => setActiveIdeaId(null)}
+          onToggle={selected => updateDiscoverySelection({ action: 'toggle', discoveryId: activeIdea.id, selected })}
+          onOpenDraft={activeIdea.suggestion?.id ? () => {
+            const targetDraftId = activeIdea.suggestion!.id;
+            setActiveIdeaId(null);
+            setManualTab('drafts');
+            setDraftFilter('all');
+            setActiveDraftId(targetDraftId);
+          } : null}
+          onReadInBook={() => {
+            setActiveIdeaId(null);
+            openBookReader(book.id, { unitId: activeIdea.unitId, quote: activeIdea.quote });
+          }}
+        />
+      )}
+
+      {book && activeDraft && (
+        <DraftReviewDrawer
+          key={`${activeDraft.id}:${activeDraft.status}`}
+          draft={activeDraft}
+          bookId={book.id}
+          bookTitle={book.title}
+          index={activeDraftIndex}
+          total={filteredDrafts.length}
+          onPrev={activeDraftIndex > 0 ? () => setActiveDraftId(filteredDrafts[activeDraftIndex - 1].id) : null}
+          onNext={activeDraftIndex < filteredDrafts.length - 1 ? () => setActiveDraftId(filteredDrafts[activeDraftIndex + 1].id) : null}
+          onClose={() => setActiveDraftId(null)}
+          onDone={() => refreshBookAi(book.id)}
+          onOpenStudy={() => {
+            setActiveDraftId(null);
+            openBookInStudy(book.id, 'practice');
+          }}
+          onReadInBook={() => {
+            setActiveDraftId(null);
+            openBookReader(book.id, { unitId: activeDraft.unitId, quote: activeDraft.quote });
+          }}
+        />
       )}
     </section>
   );

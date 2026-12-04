@@ -1,3 +1,12 @@
+export interface LibraryBookAiSummary {
+  status: string;
+  stage: string;
+  scannedChunks: number;
+  totalChunks: number;
+  discoveriesCount: number;
+  draftsCount: number;
+}
+
 export interface LibraryBook {
   id: string;
   title: string;
@@ -7,6 +16,11 @@ export interface LibraryBook {
   progress: number;
   total: number;
   error: string | null;
+  lastUnitId?: string | null;
+  lastLocation?: string | null;
+  lastOrdinal?: number | null;
+  acceptedCount?: number;
+  latestAiRun?: LibraryBookAiSummary | null;
   _count: { units: number; passages: number };
 }
 export interface BookUnitSummary { id: string; ordinal: number; location: string }

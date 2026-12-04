@@ -40,8 +40,10 @@ export function BookReaderView() {
     booksMode,
     selectedBookIds,
     readerBookId,
+    readerTarget,
     openBookReader,
     closeBookReader,
+    syncReaderUnit,
     openBookInWorkspace,
     navigate,
   } = useStudy();
@@ -84,6 +86,8 @@ export function BookReaderView() {
   const readerSourceRef = useRef<HTMLTextAreaElement>(null);
   const readerProseRef = useRef<HTMLDivElement>(null);
   const pendingScrollHighlight = useRef<string | null>(null);
+  const pendingQuoteTarget = useRef<{ bookId: string; unitId: string | null; quote: string } | null>(null);
+  const lastSavedPosition = useRef<string>('');
   const lastDrawerRef = useRef<'chapters' | 'notes' | null>(null);
 
   const notesTarget = useMemo(
@@ -118,13 +122,20 @@ export function BookReaderView() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [openDrawer, closeDrawer]);
 
+  const activeBookId = readerBook?.id ?? null;
+  const activeBookTitle = readerBook?.title ?? '';
+  const initialLastUnitId = useRef<Record<string, string | null>>({});
+  if (activeBookId && !(activeBookId in initialLastUnitId.current)) {
+    initialLastUnitId.current[activeBookId] = readerBook?.lastUnitId ?? null;
+  }
+
   useEffect(() => {
-    if (readerBook) {
-      document.title = `Commonplace | ${readerBook.title}`;
+    if (activeBookId) {
+      document.title = `Commonplace | ${activeBookTitle}`;
       pageHeadingRef.current?.focus();
       window.scrollTo(0, 0);
     }
-  }, [readerBook]);
+  }, [activeBookId, activeBookTitle]);
 
   const refreshBookGuide = useCallback(async (bookId: string) => {
     try {
@@ -136,29 +147,50 @@ export function BookReaderView() {
   }, []);
 
   useEffect(() => {
-    if (!readerBook) return;
-    void refreshBookGuide(readerBook.id);
-    const onRefresh = () => { void refreshBookGuide(readerBook.id); };
+    if (!activeBookId) return;
+    void refreshBookGuide(activeBookId);
+    const onRefresh = () => { void refreshBookGuide(activeBookId); };
     window.addEventListener('commonplace:passages-changed', onRefresh);
     window.addEventListener('commonplace:materials-changed', onRefresh);
     return () => {
       window.removeEventListener('commonplace:passages-changed', onRefresh);
       window.removeEventListener('commonplace:materials-changed', onRefresh);
     };
-  }, [readerBook, refreshBookGuide]);
+  }, [activeBookId, refreshBookGuide]);
+
+  // Apply incoming deep-link target (unitId and/or quote highlight) when opening reader
+  useEffect(() => {
+    if (!readerTarget || !activeBookId || readerTarget.bookId !== activeBookId) return;
+    if (readerTarget.unitId) {
+      setActiveUnitByBook(prev => ({ ...prev, [activeBookId]: readerTarget.unitId! }));
+    }
+    if (readerTarget.quote) {
+      pendingQuoteTarget.current = {
+        bookId: readerTarget.bookId,
+        unitId: readerTarget.unitId ?? null,
+        quote: readerTarget.quote,
+      };
+      setShowHighlights(true);
+    }
+  }, [readerTarget, activeBookId]);
 
   useEffect(() => {
-    if (!readerBook) return;
-    if (unitsByBook[readerBook.id]) return;
+    if (!activeBookId) return;
+    if (unitsByBook[activeBookId]) return;
     let cancelled = false;
     setUnitsLoading(true);
     setReaderError('');
-    bookApi<BookUnitSummary[]>(`/api/books/${readerBook.id}/units`)
+    bookApi<BookUnitSummary[]>(`/api/books/${activeBookId}/units`)
       .then(list => {
         if (cancelled) return;
-        setUnitsByBook(prev => ({ ...prev, [readerBook.id]: list }));
+        setUnitsByBook(prev => ({ ...prev, [activeBookId]: list }));
         if (list.length > 0) {
-          setActiveUnitByBook(prev => (prev[readerBook.id] ? prev : { ...prev, [readerBook.id]: list[0].id }));
+          setActiveUnitByBook(prev => {
+            if (prev[activeBookId] && list.some(u => u.id === prev[activeBookId])) return prev;
+            const savedId = initialLastUnitId.current[activeBookId];
+            const preferred = savedId && list.some(u => u.id === savedId) ? savedId : list[0].id;
+            return { ...prev, [activeBookId]: preferred };
+          });
         }
       })
       .catch(err => {
@@ -168,15 +200,44 @@ export function BookReaderView() {
         if (!cancelled) setUnitsLoading(false);
       });
     return () => { cancelled = true; };
-  }, [readerBook, unitsByBook]);
+  }, [activeBookId, unitsByBook]);
 
-  const readerUnits = readerBook ? (unitsByBook[readerBook.id] ?? []) : [];
-  const activeUnitId = readerBook ? (activeUnitByBook[readerBook.id] ?? readerUnits[0]?.id ?? '') : '';
-  const activeGuide = readerBook ? (guideByBook[readerBook.id] ?? null) : null;
+  const readerUnits = activeBookId ? (unitsByBook[activeBookId] ?? []) : [];
+  const activeUnitId = activeBookId ? (activeUnitByBook[activeBookId] ?? readerUnits[0]?.id ?? '') : '';
+  const activeGuide = activeBookId ? (guideByBook[activeBookId] ?? null) : null;
+
+  // Persist reading position in SQLite and sync URL when active chapter changes
+  useEffect(() => {
+    if (!activeBookId || !activeUnitId || readerUnits.length === 0) return;
+    if (!readerUnits.some(unit => unit.id === activeUnitId)) return;
+    syncReaderUnit(activeBookId, activeUnitId);
+    const key = `${activeBookId}:${activeUnitId}`;
+    if (lastSavedPosition.current === key) return;
+    lastSavedPosition.current = key;
+    fetch(`/api/books/${activeBookId}/position`, jsonOptions('PATCH', { unitId: activeUnitId })).catch(() => {
+      // Non-blocking: reading still works if position save fails temporarily.
+    });
+  }, [activeBookId, activeUnitId, readerUnits, syncReaderUnit]);
+
+  // Resolve pending deep-link quote highlight once guide and chapter are ready
+  useEffect(() => {
+    const pending = pendingQuoteTarget.current;
+    if (!pending || !activeBookId || pending.bookId !== activeBookId || !activeGuide || !readerUnit) return;
+    if (pending.unitId && readerUnit.id !== pending.unitId) return;
+    const targetItems = activeGuide.items.filter(item => item.unitId === readerUnit.id);
+    const match = targetItems.find(item => item.quote === pending.quote)
+      ?? targetItems.find(item => item.quote.includes(pending.quote) || pending.quote.includes(item.quote));
+    pendingQuoteTarget.current = null;
+    if (match) {
+      pendingScrollHighlight.current = match.id;
+      setShowHighlights(true);
+      setActiveHighlightId(match.id);
+    }
+  }, [activeGuide, activeBookId, readerUnit]);
 
   useEffect(() => {
-    if (!readerBook || !activeUnitId) return;
-    if (readerUnit && readerUnit.id === activeUnitId && readerUnit.bookId === readerBook.id) return;
+    if (!activeBookId || !activeUnitId) return;
+    if (readerUnit && readerUnit.id === activeUnitId && readerUnit.bookId === activeBookId) return;
     let cancelled = false;
     setUnitLoading(true);
     setReaderError('');
@@ -185,7 +246,7 @@ export function BookReaderView() {
     setClipSelection(null);
     setClipNotice('');
     setClipError('');
-    bookApi<SourceUnit>(`/api/books/${readerBook.id}/units/${activeUnitId}`)
+    bookApi<SourceUnit>(`/api/books/${activeBookId}/units/${activeUnitId}`)
       .then(unit => {
         if (!cancelled) setReaderUnit(unit);
       })
@@ -196,7 +257,7 @@ export function BookReaderView() {
         if (!cancelled) setUnitLoading(false);
       });
     return () => { cancelled = true; };
-  }, [readerBook, activeUnitId, readerUnit]);
+  }, [activeBookId, activeUnitId, readerUnit]);
 
   useEffect(() => {
     const targetId = pendingScrollHighlight.current;

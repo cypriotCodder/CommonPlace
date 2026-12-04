@@ -215,16 +215,18 @@ test('AI Workspace drafts require review and accepted material enters Study Prac
   await workspace.getByRole('checkbox', { name: /Send this step/ }).check();
   await workspace.getByRole('button', { name: 'Start new book analysis' }).click();
   await expect(workspace.getByText('Analysis complete', { exact: true })).toBeVisible();
-  await expect(workspace.getByText('An index helps locate matching rows.', { exact: true })).toBeVisible();
 
-  const draft = workspace.locator('.draft-card').first();
-  await draft.getByText('Review and edit learning material', { exact: true }).click();
-  await draft.getByLabel('Lesson title', { exact: true }).fill('A reviewed book lesson');
-  await draft.getByRole('checkbox', { name: 'I reviewed this material against the source passage.' }).check();
-  await draft.getByRole('button', { name: 'Accept practice and review material' }).click();
-  await expect(workspace.getByText('Available in Practice and the Review queue.')).toBeVisible();
+  const draftTile = workspace.locator('.draft-card').first();
+  await draftTile.locator('.ai-grid-card-trigger').click();
+  const reviewDrawer = page.getByRole('dialog', { name: /^Review draft:/ });
+  await expect(reviewDrawer.getByText('An index helps locate matching rows.', { exact: true })).toBeVisible();
+  await reviewDrawer.getByRole('button', { name: 'Edit wording' }).click();
+  await reviewDrawer.getByLabel('Lesson title', { exact: true }).fill('A reviewed book lesson');
+  await reviewDrawer.getByRole('checkbox', { name: 'I reviewed this material against the source passage.' }).check();
+  await reviewDrawer.getByRole('button', { name: 'Accept practice and review material' }).click();
+  await expect(reviewDrawer.getByText('Available in Practice and the Review queue.')).toBeVisible();
 
-  await draft.getByRole('button', { name: 'Open in Study' }).click();
+  await reviewDrawer.getByRole('button', { name: 'Open in Study' }).click();
   const practice = page.getByRole('region', { name: 'Practice from your books' });
   await expect(practice.getByRole('heading', { name: 'A reviewed book lesson' })).toBeVisible();
   await practice.getByRole('radio').first().check();

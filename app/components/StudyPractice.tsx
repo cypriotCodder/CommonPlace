@@ -24,6 +24,7 @@ export function StudyPractice() {
     matchesStudyScope,
     selectAllBooks,
     openBookInWorkspace,
+    openBookReader,
     navigate,
     act,
   } = useStudy();
@@ -370,6 +371,21 @@ export function StudyPractice() {
             <p className="field-hint">
               {material.passage.title} · {material.passage.author || 'Author unavailable'} · {material.passage.location}
             </p>
+            {material.passage.bookId && (
+              <div style={{ marginBottom: 6 }}>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ padding: 0 }}
+                  onClick={() => openBookReader(material.passage.bookId!, {
+                    unitId: material.passage.unitId,
+                    quote: material.passage.quote,
+                  })}
+                >
+                  Open this passage in Book Reader <ArrowRightIcon size={13} aria-hidden="true" />
+                </button>
+              </div>
+            )}
             <p className="field-hint">{material.freshnessNote}</p>
             {material.verifiedSource && (
               <p className="field-hint">

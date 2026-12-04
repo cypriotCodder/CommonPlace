@@ -27,7 +27,7 @@ async function snapshot(): Promise<StudySnapshot> {
   const materials = await db.studyMaterial.findMany({ orderBy: { createdAt: 'asc' }, take: 200, include: { passage: true } });
   const studyCards = [...cards.map(card => ({ ...card, kind: 'curated' as const, source: null })), ...materials.map(item => ({
     id: `book-review:${item.id}`, q: item.question, a: item.answer, kind: 'book' as const,
-    source: { bookId: item.passage.bookId, title: item.passage.title, author: item.passage.author, location: item.passage.location, quote: item.passage.quote,
+    source: { bookId: item.passage.bookId, unitId: item.passage.unitId, title: item.passage.title, author: item.passage.author, location: item.passage.location, quote: item.passage.quote,
       topic: item.title, freshnessNote: item.freshnessNote, verifiedSource: item.verifiedSource, checkedAt: item.checkedAt?.toISOString() ?? null },
   }))];
   const ids = studyCards.map(card => card.id);

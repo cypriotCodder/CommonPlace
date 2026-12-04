@@ -358,17 +358,24 @@ test('AI Workspace 2-stage tiered workflow curates discoveries, recommends Stage
   await expect.poll(() => started.length).toBe(1);
   expect(started[0]).toEqual({ bookId, consent: true, mode: 'tiered', provider: 'claude' });
 
-  // Stage 1 complete: discovered ideas appear for local curation
+  // Stage 1 complete: discovered ideas appear in a scannable card grid with detail drawer
   await expect(workspace.getByRole('heading', { name: 'Discovered ideas' })).toBeVisible();
-  await expect(workspace.getByText('2 of 2 selected · 0 drafts ready')).toBeVisible();
+  await expect(workspace.getByText('2 of 2 ideas selected · 0 drafts ready')).toBeVisible();
+
+  // Clicking an idea box opens the right slide-over detail sheet and Esc closes it
+  await workspace.getByRole('button', { name: /Index lookup efficiency/ }).click();
+  const ideaDrawer = page.getByRole('dialog', { name: 'Idea details: Index lookup efficiency' });
+  await expect(ideaDrawer).toContainText('An index helps locate matching rows.');
+  await page.keyboard.press('Escape');
+  await expect(ideaDrawer).toHaveCount(0);
 
   // Uncheck the second idea locally via PATCH
   await workspace.getByRole('checkbox', { name: 'Write amplification tradeoff' }).uncheck();
   await expect.poll(() => selectionPatches.length).toBe(1);
   expect(selectionPatches[0]).toEqual({ action: 'toggle', discoveryId: 'cdisc000000000002', selected: false });
-  await expect(workspace.getByText('1 of 2 selected · 0 drafts ready')).toBeVisible();
+  await expect(workspace.getByText('1 of 2 ideas selected · 0 drafts ready')).toBeVisible();
 
-  // Stage 2 preset selector & recommender reset Stage 2 consent
+  // Stage 2 preset selector & recommender sit right at the top Next Action card and reset consent
   const stage2Preset = workspace.getByLabel('Stage 2 model preset');
   await expect(stage2Preset).toHaveValue('balanced');
   const stage2Consent = workspace.getByRole('checkbox', { name: /Send 1 selected idea and surrounding book context/ });
@@ -385,13 +392,21 @@ test('AI Workspace 2-stage tiered workflow curates discoveries, recommends Stage
   await expect(stage2Consent).toHaveAccessibleName(/Anthropic Claude \(claude-opus-5-5\)/);
   await expect(workspace.getByRole('button', { name: 'Generate study drafts (1)' })).toBeDisabled();
 
-  // Confirm Stage 2 consent and generate drafts
+  // Confirm Stage 2 consent and generate drafts -> auto-opens Drafts grid cleanly
   await stage2Consent.check();
   await workspace.getByRole('button', { name: 'Generate study drafts (1)' }).click();
   await expect.poll(() => generatedCalls.length).toBe(1);
   expect(generatedCalls[0]).toEqual({ action: 'generate', consent: true, provider: 'claude', preset: 'deep' });
+  await expect(workspace.getByRole('tab', { name: 'Drafts (1)' })).toHaveAttribute('aria-selected', 'true');
   await expect(workspace.getByRole('heading', { name: 'Study drafts to review' })).toBeVisible();
   await expect(workspace.locator('.draft-card h3')).toHaveText('Index lookup efficiency');
+
+  // Clicking a draft box opens the focused Draft Review Drawer
+  await workspace.locator('.draft-card .ai-grid-card-trigger').click();
+  const draftDrawer = page.getByRole('dialog', { name: 'Review draft: Index lookup efficiency' });
+  await expect(draftDrawer).toContainText('What does an index help a query avoid?');
+  await page.keyboard.press('Escape');
+  await expect(draftDrawer).toHaveCount(0);
 
   // Verify WCAG 2.2 AA accessibility and 320px narrow reflow with discoveries & drafts rendered
   const axeResult = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
@@ -405,6 +420,7 @@ test('Study tab scopes to 1, 2, or all books across digest, chapter reader, per-
   const bookB = '22222222-2222-4222-8222-222222222222';
   const bookC = '33333333-3333-4333-8333-333333333333';
   const bookNoteWrites: { bookId: string; notes: string }[] = [];
+  const positionWrites: { bookId: string; unitId: string }[] = [];
 
   const state: StudySnapshot = {
     prototypeImported: true,
@@ -427,10 +443,11 @@ test('Study tab scopes to 1, 2, or all books across digest, chapter reader, per-
         confident: false,
         source: {
           bookId: bookA,
+          unitId: 'uA2',
           title: 'Philosophy of Software Design',
           author: 'John Ousterhout',
           location: 'Chapter 4',
-          quote: 'The best modules are deep: they have a simple interface yet provide powerful functionality.',
+          quote: 'Deep modules hide complexity behind simple interfaces.',
           topic: 'Deep modules',
           freshnessNote: 'Freshness not checked.',
           verifiedSource: null,
@@ -542,11 +559,31 @@ test('Study tab scopes to 1, 2, or all books across digest, chapter reader, per-
   });
   await page.route('**/api/books', route => route.fulfill({
     json: [
-      { id: bookA, title: 'Philosophy of Software Design', author: 'John Ousterhout', format: 'epub', status: 'ready', progress: 2, total: 2, error: null, _count: { units: 2, passages: 2 } },
+      {
+        id: bookA,
+        title: 'Philosophy of Software Design',
+        author: 'John Ousterhout',
+        format: 'epub',
+        status: 'ready',
+        progress: 2,
+        total: 2,
+        error: null,
+        lastUnitId: positionWrites.at(-1)?.unitId ?? null,
+        lastLocation: positionWrites.at(-1)?.unitId === 'uA2' ? 'Chapter 4: Deep Modules' : null,
+        lastOrdinal: positionWrites.at(-1)?.unitId === 'uA2' ? 1 : null,
+        acceptedCount: 1,
+        latestAiRun: { status: 'completed', stage: 'completed', scannedChunks: 2, totalChunks: 2, discoveriesCount: 2, draftsCount: 1 },
+        _count: { units: 2, passages: 2 },
+      },
       { id: bookB, title: 'Vibe Coding', author: 'Gene Kim', format: 'epub', status: 'ready', progress: 1, total: 1, error: null, _count: { units: 1, passages: 2 } },
       { id: bookC, title: 'Clean Systems', author: 'A. Writer', format: 'pdf', status: 'ready', progress: 1, total: 1, error: null, _count: { units: 1, passages: 0 } },
     ],
   }));
+  await page.route(`**/api/books/${bookA}/position`, async route => {
+    const body = route.request().postDataJSON() as { unitId: string };
+    positionWrites.push({ bookId: bookA, unitId: body.unitId });
+    await route.fulfill({ json: { ok: true, lastUnitId: body.unitId } });
+  });
   await page.route(`**/api/books/${bookA}/units`, route => route.fulfill({
     json: [
       { id: 'uA1', ordinal: 0, location: 'Chapter 1: Complexity' },
@@ -698,8 +735,9 @@ test('Study tab scopes to 1, 2, or all books across digest, chapter reader, per-
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
   await page.setViewportSize({ width: 1280, height: 850 });
 
-  // Return cleanly to Study
-  await reader.getByRole('button', { name: 'Study', exact: true }).click();
+  // Return cleanly to Study via browser Back button, and verify position was persisted
+  await expect.poll(() => positionWrites.some(entry => entry.unitId === 'uA2')).toBe(true);
+  await page.goBack();
   await expect(page.locator('.app-shell')).toBeVisible();
 
   // Practice & Review Queue show only Book A (no starter unless toggled)
@@ -711,6 +749,21 @@ test('Study tab scopes to 1, 2, or all books across digest, chapter reader, per-
   await openStudyTab(page, 'Review Queue');
   const reviewPanel = page.getByRole('tabpanel', { name: 'Review queue' });
   await expect(reviewPanel.locator('.flash-question')).toHaveText('What makes a software module deep?');
+
+  // Deep-link from Review card ("Open in Reading") jumps directly to Chapter 4 with the passage highlight open
+  await reviewPanel.getByRole('button', { name: 'Open in Reading' }).click();
+  await expect(reader.getByRole('heading', { name: 'Chapter 4: Deep Modules', level: 1 })).toBeVisible();
+  await expect(reader.getByRole('region', { name: 'Reading note for Deep modules' })).toBeVisible();
+  await reader.getByRole('button', { name: 'Study', exact: true }).click();
+  await expect(page.locator('.app-shell')).toBeVisible();
+
+  // Library shows at-a-glance status pills and Continue reading as primary action
+  await navigate(page, 'Library');
+  await page.locator('.shelf-grid').getByRole('button', { name: /Philosophy of Software Design/ }).click();
+  await expect(page.getByRole('button', { name: 'Continue reading' })).toBeVisible();
+  await expect(page.getByLabel('Book progress summary')).toContainText('AI scan complete · 2 ideas');
+  await expect(page.getByLabel('Book progress summary')).toContainText('1 accepted in Study');
+  await navigate(page, 'Study');
 
   // Toggle a second book (Vibe Coding) ON -> now studying 2 of 3 books together
   await scopeGroup.getByRole('button', { name: /Vibe Coding/ }).click();

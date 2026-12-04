@@ -11,6 +11,7 @@ export interface StudyCard {
   confident: boolean;
   source: null | {
     bookId?: string | null;
+    unitId?: string | null;
     title: string;
     author: string;
     location: string;
