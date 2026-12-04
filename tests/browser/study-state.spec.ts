@@ -785,3 +785,245 @@ test('Study tab scopes to 1, 2, or all books across digest, chapter reader, per-
   await page.setViewportSize({ width: 320, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
+
+test('direct on-page Book Reader highlighting, mark chapters read, Quick Switcher, and Review shortcuts work cleanly', async ({ page }) => {
+  const bookId = '44444444-4444-4444-8444-444444444444';
+  const ch1Text = 'Complexity is anything related to the structure of a software system.\n\nDeep modules provide simple interfaces that conceal powerful functionality.';
+  const ch2Text = 'Comments should describe things that are not obvious from the code itself.';
+
+  const unitsState: { id: string; ordinal: number; location: string; text: string; readAt: string | null }[] = [
+    { id: 'u-read-1', ordinal: 0, location: 'Chapter 1: Nature of Complexity', text: ch1Text, readAt: null },
+    { id: 'u-read-2', ordinal: 1, location: 'Chapter 2: Comments', text: ch2Text, readAt: null },
+  ];
+  const savedPassages: { id: string; unitId: string; start: number; end: number; quote: string; title: string; author: string; location: string; bookId: string }[] = [];
+  const bookNotes: Record<string, string> = { [bookId]: 'Initial reading notes' };
+  const reviewOutcomes: { cardId: string; outcome: string }[] = [];
+  const cardState = [
+    { id: 'book-review:m1', q: 'Why do deep modules lower cognitive load?', a: 'They hide complex details behind a simple interface.', kind: 'book',
+      due: true, dueAt: null as number | null, confident: false,
+      source: { bookId, unitId: 'u-read-1', title: 'Software Design', author: 'J. Ousterhout', location: 'Chapter 1: Nature of Complexity',
+        quote: 'Deep modules provide simple interfaces that conceal powerful functionality.', topic: 'Deep modules',
+        freshnessNote: 'Based on book content.', verifiedSource: null, checkedAt: null } },
+    { id: 'book-review:m2', q: 'What should good comments explain?', a: 'Non-obvious design intent and interface abstractions.', kind: 'book',
+      due: true, dueAt: null as number | null, confident: false,
+      source: { bookId, unitId: 'u-read-2', title: 'Software Design', author: 'J. Ousterhout', location: 'Chapter 2: Comments',
+        quote: ch2Text, topic: 'Comments',
+        freshnessNote: 'Based on book content.', verifiedSource: null, checkedAt: null } },
+  ];
+
+  await page.route('**/api/study', async route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as { type: string; bookId?: string; notes?: string; cardId?: string; outcome?: string };
+      if (body.type === 'book-notes' && body.bookId) {
+        bookNotes[body.bookId] = body.notes ?? '';
+      } else if (body.type === 'review' && body.cardId && body.outcome) {
+        reviewOutcomes.push({ cardId: body.cardId, outcome: body.outcome });
+        const target = cardState.find(c => c.id === body.cardId);
+        if (target && body.outcome === 'confident') {
+          target.confident = true;
+          target.due = false;
+          target.dueAt = Date.now() + 86_400_000;
+        }
+      }
+    }
+    await route.fulfill({
+      json: {
+        notes: '',
+        bookNotes,
+        read: false,
+        practice: false,
+        lastChoice: null,
+        prototypeImported: true,
+        cards: cardState,
+      },
+    });
+  });
+
+  await page.route('**/api/books', route => route.fulfill({
+    json: [{
+      id: bookId,
+      title: 'Software Design',
+      author: 'J. Ousterhout',
+      format: 'epub',
+      status: 'ready',
+      progress: 2,
+      total: 2,
+      error: null,
+      lastUnitId: 'u-read-1',
+      lastLocation: 'Chapter 1: Nature of Complexity',
+      lastOrdinal: 0,
+      readUnitsCount: unitsState.filter(u => Boolean(u.readAt)).length,
+      acceptedCount: 2,
+      latestAiRun: null,
+      _count: { units: 2, passages: savedPassages.length },
+    }],
+  }));
+  await page.route(`**/api/books/${bookId}/position`, route => route.fulfill({ json: { ok: true } }));
+  await page.route(`**/api/books/${bookId}/units`, route => route.fulfill({
+    json: unitsState.map(({ id, ordinal, location, readAt }) => ({ id, ordinal, location, readAt })),
+  }));
+  await page.route(`**/api/books/${bookId}/units/*`, async route => {
+    const unitId = route.request().url().split('/').pop()!;
+    const unit = unitsState.find(u => u.id === unitId);
+    if (!unit) {
+      await route.fulfill({ status: 404, json: { error: 'Not found' } });
+      return;
+    }
+    if (route.request().method() === 'PATCH') {
+      const body = route.request().postDataJSON() as { read: boolean };
+      unit.readAt = body.read ? new Date().toISOString() : null;
+      await route.fulfill({ json: { id: unit.id, readAt: unit.readAt } });
+      return;
+    }
+    await route.fulfill({ json: { id: unit.id, bookId, location: unit.location, text: unit.text, readAt: unit.readAt } });
+  });
+  await page.route(`**/api/books/${bookId}/guide`, route => route.fulfill({
+    json: {
+      bookId,
+      runId: null,
+      runMode: null,
+      runStage: null,
+      runStatus: null,
+      scannedChunks: 0,
+      totalChunks: 0,
+      items: savedPassages.map((p, idx) => ({
+        id: `passage:${p.id}`,
+        source: 'passage',
+        unitId: p.unitId,
+        start: p.start,
+        end: p.end,
+        quote: p.quote,
+        title: 'Saved passage',
+        reason: `Saved from ${p.location}.`,
+        priority: 'saved',
+        rank: 1000 + idx,
+        selected: true,
+        accepted: false,
+        materialId: null,
+      })),
+    },
+  }));
+  await page.route('**/api/passages**', async route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as { unitId: string; start: number; end: number; quote: string; title: string; author: string; location: string };
+      const unit = unitsState.find(u => u.id === body.unitId)!;
+      expect(unit.text.slice(body.start, body.end)).toBe(body.quote);
+      const created = { id: `cpass${savedPassages.length + 1}0000000000`, bookId, ...body };
+      savedPassages.push(created);
+      await route.fulfill({ status: 201, json: created });
+      return;
+    }
+    await route.fulfill({ json: { items: savedPassages, nextCursor: null } });
+  });
+  await page.route('**/api/materials', route => route.fulfill({ json: [] }));
+
+  await open(page);
+  await page.getByRole('button', { name: 'Read book' }).click();
+  const reader = page.locator('[data-view="reader"]');
+  await expect(reader.getByRole('heading', { name: 'Chapter 1: Nature of Complexity', level: 1 })).toBeVisible();
+
+  // 1. Direct on-page text selection shows floating toolbar -> Save passage persists exact offsets & highlights
+  await page.evaluate(() => {
+    const span = document.querySelector<HTMLElement>('.book-page-prose span[data-seg-start]');
+    if (!span || !span.firstChild) throw new Error('Missing prose span');
+    const text = span.firstChild.textContent ?? '';
+    const start = text.indexOf('Complexity is anything');
+    const end = start + 'Complexity is anything'.length;
+    const range = document.createRange();
+    range.setStart(span.firstChild, start);
+    range.setEnd(span.firstChild, end);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+
+  const selectionToolbar = page.getByRole('toolbar', { name: 'Selection actions' });
+  await expect(selectionToolbar).toBeVisible();
+  const toolbarAxe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(toolbarAxe.violations).toEqual([]);
+
+  await selectionToolbar.getByRole('button', { name: 'Save passage' }).click();
+  await expect.poll(() => savedPassages.length).toBe(1);
+  expect(savedPassages[0].quote).toBe('Complexity is anything');
+  await expect(reader.locator('button.reader-mark.mark-saved')).toHaveText('Complexity is anything');
+
+  // 2. Direct on-page text selection -> Add to notes opens Notes drawer with formatted quote appended
+  await page.evaluate(() => {
+    const spans = Array.from(document.querySelectorAll<HTMLElement>('.book-page-prose [data-seg-start]'));
+    const target = spans.find(el => (el.textContent ?? '').includes('Deep modules provide simple interfaces'));
+    if (!target || !target.firstChild) throw new Error('Missing target paragraph');
+    const text = target.firstChild.textContent ?? '';
+    const phrase = 'Deep modules provide simple interfaces';
+    const start = text.indexOf(phrase);
+    const range = document.createRange();
+    range.setStart(target.firstChild, start);
+    range.setEnd(target.firstChild, start + phrase.length);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  await expect(selectionToolbar).toBeVisible();
+  await selectionToolbar.getByRole('button', { name: 'Add to notes' }).click();
+  const notesDrawer = page.getByRole('dialog', { name: 'Notes for Software Design' });
+  await expect(notesDrawer).toBeVisible();
+  await expect(notesDrawer.getByLabel('Your notes on Software Design')).toHaveValue(/Initial reading notes[\s\S]*> Deep modules provide simple interfaces[\s\S]*Chapter 1: Nature of Complexity/);
+  await page.keyboard.press('Escape');
+  await expect(notesDrawer).toHaveCount(0);
+
+  // 3. Mark chapters read persists and updates Chapters drawer & Library progress strip
+  const markReadBtn = reader.getByRole('button', { name: 'Mark read', exact: true });
+  await markReadBtn.click();
+  await expect(reader.getByRole('button', { name: 'Read', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await reader.getByRole('button', { name: 'Chapters' }).click();
+  const chaptersDrawer = page.getByRole('dialog', { name: 'Chapters and sections' });
+  await expect(chaptersDrawer).toContainText('2 sections · 1 read');
+  await expect(chaptersDrawer.locator('.toc-read-mark')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+
+  // 4. Quick Switcher (Ctrl+K) opens native <dialog>, passes axe, filters chapters & destinations, and jumps cleanly
+  await page.keyboard.press('Control+k');
+  const switcher = page.getByRole('dialog', { name: 'Quick switcher' });
+  await expect(switcher).toBeVisible();
+  const switcherInput = switcher.getByRole('searchbox', { name: /Jump to book, chapter, or destination/ });
+  await expect(switcherInput).toBeFocused();
+  const switcherAxe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(switcherAxe.violations).toEqual([]);
+
+  await switcherInput.fill('Comments');
+  await page.keyboard.press('Enter');
+  await expect(switcher).toBeHidden();
+  await expect(reader.getByRole('heading', { name: 'Chapter 2: Comments', level: 1 })).toBeVisible();
+
+  // Jump via Quick Switcher straight to Review Queue
+  await page.keyboard.press('Control+k');
+  await expect(switcher).toBeVisible();
+  await switcherInput.fill('Review Queue');
+  await page.keyboard.press('Enter');
+  await expect(switcher).toBeHidden();
+
+  // 5. Review Queue keyboard shortcuts: Space reveal -> 1 Review again -> Space reveal -> 2 I feel confident
+  const reviewPanel = page.getByRole('tabpanel', { name: 'Review queue' });
+  await expect(reviewPanel.locator('.flash-question')).toHaveText('Why do deep modules lower cognitive load?');
+  await page.locator('#main-content').click({ position: { x: 10, y: 10 } });
+  await page.keyboard.press('Space');
+  await expect(reviewPanel.locator('.flash-answer')).toBeVisible();
+  await page.keyboard.press('1');
+  await expect.poll(() => reviewOutcomes.length).toBe(1);
+  expect(reviewOutcomes[0]).toEqual({ cardId: 'book-review:m1', outcome: 'again' });
+  await expect(reviewPanel.locator('.flash-question')).toHaveText('What should good comments explain?');
+
+  // Focus is moved to Reveal button after submitting; Space reveals, 2 marks confident
+  await page.keyboard.press('Space');
+  await expect(reviewPanel.locator('.flash-answer')).toBeVisible();
+  await page.keyboard.press('2');
+  await expect.poll(() => reviewOutcomes.length).toBe(2);
+  expect(reviewOutcomes[1]).toEqual({ cardId: 'book-review:m2', outcome: 'confident' });
+  await expect(reviewPanel.locator('.flash-question')).toHaveText('Why do deep modules lower cognitive load?');
+
+  // Library reflects read chapter count cleanly
+  await navigate(page, 'Library');
+  await page.locator('.shelf-grid').getByRole('button', { name: /Software Design/ }).click();
+  await expect(page.getByLabel('Book progress summary')).toContainText('1 / 2 read');
+});

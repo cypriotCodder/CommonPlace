@@ -65,6 +65,7 @@ model TextUnit {
   ordinal Int
   location String
   text String
+  readAt DateTime?
   passages Passage[]
   suggestions AiSuggestion[]
   discoveries AiDiscovery[]

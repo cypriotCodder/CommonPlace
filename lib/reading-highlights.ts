@@ -98,6 +98,69 @@ function splitParagraphSpans(text: string): { start: number; end: number }[] {
   return spans;
 }
 
+export interface TextSelectionOffsets {
+  start: number;
+  end: number;
+  quote: string;
+}
+
+export function trimSelectionOffsets(sourceText: string, rawStart: number, rawEnd: number, maxLength = 20_000): TextSelectionOffsets | null {
+  let start = Math.max(0, Math.min(sourceText.length, rawStart));
+  let end = Math.max(0, Math.min(sourceText.length, rawEnd));
+  if (end <= start) return null;
+  while (start < end && /\s/.test(sourceText[start])) start++;
+  while (end > start && /\s/.test(sourceText[end - 1])) end--;
+  if (end <= start || end - start > maxLength) return null;
+  return { start, end, quote: sourceText.slice(start, end) };
+}
+
+function localOffsetInElement(el: Element, container: Node, offset: number): number {
+  const probe = el.ownerDocument.createRange();
+  probe.selectNodeContents(el);
+  probe.setEnd(container, offset);
+  return probe.toString().length;
+}
+
+export function resolveDomRangeOffsets(proseRoot: HTMLElement, range: Range, sourceText: string): TextSelectionOffsets | null {
+  if (range.collapsed) return null;
+  const startNode = range.startContainer;
+  const endNode = range.endContainer;
+  if (!proseRoot.contains(startNode) || !proseRoot.contains(endNode)) return null;
+
+  const startEl = startNode.nodeType === 1 ? (startNode as Element) : startNode.parentElement;
+  const endEl = endNode.nodeType === 1 ? (endNode as Element) : endNode.parentElement;
+  if (startEl?.closest('.highlight-inspector') || endEl?.closest('.highlight-inspector')) return null;
+
+  const segments = Array.from(proseRoot.querySelectorAll<HTMLElement>('[data-seg-start][data-seg-end]'))
+    .filter(el => !el.closest('.highlight-inspector') && range.intersectsNode(el));
+  if (segments.length === 0) return null;
+
+  const first = segments[0];
+  const last = segments[segments.length - 1];
+  const firstStart = Number(first.dataset.segStart);
+  const firstEnd = Number(first.dataset.segEnd);
+  const lastStart = Number(last.dataset.segStart);
+  const lastEnd = Number(last.dataset.segEnd);
+  if (!Number.isInteger(firstStart) || !Number.isInteger(firstEnd) || !Number.isInteger(lastStart) || !Number.isInteger(lastEnd)) {
+    return null;
+  }
+
+  const rawStart = first.contains(startNode)
+    ? Math.min(firstEnd, firstStart + localOffsetInElement(first, startNode, range.startOffset))
+    : firstStart;
+  const rawEnd = last.contains(endNode)
+    ? Math.min(lastEnd, lastStart + localOffsetInElement(last, endNode, range.endOffset))
+    : lastEnd;
+
+  return trimSelectionOffsets(sourceText, rawStart, rawEnd);
+}
+
+export function appendQuoteToNotes(existing: string, quote: string, location: string): string {
+  const block = `> ${quote.trim().replace(/\r?\n/g, '\n> ')}\n— ${location}`;
+  const trimmed = existing.trimEnd();
+  return trimmed ? `${trimmed}\n\n${block}\n` : `${block}\n`;
+}
+
 export function buildHighlightedParagraphs(text: string, unitItems: BookGuideItem[]): HighlightedParagraph[] {
   const spans = splitParagraphSpans(text);
   const ranges = resolveNonOverlappingRanges(unitItems, text.length);

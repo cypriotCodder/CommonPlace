@@ -12,8 +12,13 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
       where: { bookId: id },
       orderBy: { ordinal: 'asc' },
       take: 1500,
-      select: { id: true, ordinal: true, location: true },
+      select: { id: true, ordinal: true, location: true, readAt: true },
     });
-    return privateJson(units);
+    return privateJson(units.map(unit => ({
+      id: unit.id,
+      ordinal: unit.ordinal,
+      location: unit.location,
+      readAt: unit.readAt?.toISOString() ?? null,
+    })));
   } catch (error) { return apiError(error); }
 }

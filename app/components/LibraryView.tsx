@@ -453,6 +453,11 @@ export function LibraryView() {
                     ? `Reading: ${book.lastLocation}${book.lastOrdinal !== null && book.lastOrdinal !== undefined ? ` (${book.lastOrdinal + 1}/${book._count.units})` : ''}`
                     : `${book._count.units} sections`}
                 </span>
+                {(book.readUnitsCount ?? 0) > 0 && (
+                  <span className="pill-tag">
+                    {book.readUnitsCount} / {book._count.units} read
+                  </span>
+                )}
                 <span className="pill-tag">{aiSummary}</span>
                 {(book.acceptedCount ?? 0) > 0 && (
                   <span className="pill-tag accent">{book.acceptedCount} accepted in Study</span>

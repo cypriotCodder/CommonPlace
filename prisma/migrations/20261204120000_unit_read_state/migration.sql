@@ -1,0 +1,1 @@
+ALTER TABLE "TextUnit" ADD COLUMN "readAt" DATETIME;

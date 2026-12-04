@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRightIcon, CheckIcon } from '@phosphor-icons/react';
 import type { ReviewOutcome } from '../../lib/study-types';
 import { useStudy } from './StudyProvider';
@@ -13,6 +13,7 @@ export function StudyReview() {
     booksMode,
     matchesStudyScope,
     selectAllBooks,
+    readerBookId,
     openBookReader,
     navigate,
     dueCards,
@@ -44,7 +45,7 @@ export function StudyReview() {
     focusTarget.current = null;
   });
 
-  async function submitReview(outcome: ReviewOutcome) {
+  const submitReview = useCallback(async (outcome: ReviewOutcome) => {
     if (!card || busy) return;
     setBusy(true);
     if (await act({ type: 'review', cardId: card.id, outcome })) {
@@ -56,7 +57,42 @@ export function StudyReview() {
       focusTarget.current = 'next';
     }
     setBusy(false);
-  }
+  }, [act, busy, card, scopedDueCards]);
+
+  // Keyboard shortcuts while actively reviewing: Space to reveal, 1 for Review again, 2 for I feel confident
+  useEffect(() => {
+    if (view !== 'study' || studyTab !== 'review' || readerBookId || !card) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (document.querySelector('dialog[open]')) return;
+      const target = event.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+      }
+
+      if ((event.key === ' ' || event.code === 'Space') && !revealed) {
+        if (target && (target.closest('button, a, summary'))) return;
+        event.preventDefault();
+        setCurrentId(card!.id);
+        setRevealedId(card!.id);
+        focusTarget.current = 'again';
+        return;
+      }
+
+      if (revealed && !busy) {
+        if (event.key === '1') {
+          event.preventDefault();
+          void submitReview('again');
+        } else if (event.key === '2') {
+          event.preventDefault();
+          void submitReview('confident');
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [busy, card, readerBookId, revealed, studyTab, submitReview, view]);
 
   const otherDueCount = dueCards.length - scopedDueCards.length;
 
@@ -153,12 +189,14 @@ export function StudyReview() {
             </span>
             {revealed ? (
               <div className="actions">
-                <button type="button" className="btn btn-secondary" id="again" ref={againRef} disabled={busy} onClick={() => submitReview('again')}>
-                  Review again
+                <button type="button" className="btn btn-secondary" id="again" ref={againRef} disabled={busy} onClick={() => void submitReview('again')}>
+                  <span>Review again</span>
+                  <kbd className="kbd-hint" aria-hidden="true">1</kbd>
                 </button>
-                <button type="button" className="btn" id="confident" disabled={busy} onClick={() => submitReview('confident')}>
+                <button type="button" className="btn" id="confident" disabled={busy} onClick={() => void submitReview('confident')}>
                   <CheckIcon size={16} aria-hidden="true" />
                   <span>I feel confident</span>
+                  <kbd className="kbd-hint kbd-on-accent" aria-hidden="true">2</kbd>
                 </button>
               </div>
             ) : (
@@ -174,6 +212,7 @@ export function StudyReview() {
                 }}
               >
                 <span>Reveal answer</span>
+                <kbd className="kbd-hint kbd-on-accent" aria-hidden="true">Space</kbd>
                 <ArrowRightIcon size={16} aria-hidden="true" />
               </button>
             )}

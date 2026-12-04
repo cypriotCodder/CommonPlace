@@ -141,13 +141,18 @@ export async function bookList() {
   const bookIds = books.map(book => book.id);
   const lastUnitIds = books.map(book => book.lastUnitId).filter((id): id is string => !!id);
 
-  const [lastUnits, acceptedRows, runs] = await Promise.all([
+  const [lastUnits, readUnitGroups, acceptedRows, runs] = await Promise.all([
     lastUnitIds.length > 0
       ? db.textUnit.findMany({
           where: { id: { in: lastUnitIds } },
           select: { id: true, location: true, ordinal: true },
         })
       : Promise.resolve([]),
+    db.textUnit.groupBy({
+      by: ['bookId'],
+      where: { bookId: { in: bookIds }, readAt: { not: null } },
+      _count: { _all: true },
+    }),
     db.studyMaterial.findMany({
       where: { passage: { bookId: { in: bookIds } } },
       select: { passage: { select: { bookId: true } } },
@@ -169,6 +174,7 @@ export async function bookList() {
   ]);
 
   const unitMap = new Map(lastUnits.map(unit => [unit.id, unit]));
+  const readCountByBook = new Map(readUnitGroups.map(group => [group.bookId, group._count._all]));
   const acceptedCountByBook = new Map<string, number>();
   for (const row of acceptedRows) {
     const id = row.passage.bookId;
@@ -204,6 +210,7 @@ export async function bookList() {
       lastUnitId: lastUnit ? book.lastUnitId : null,
       lastLocation: lastUnit?.location ?? null,
       lastOrdinal: lastUnit?.ordinal ?? null,
+      readUnitsCount: readCountByBook.get(book.id) ?? 0,
       acceptedCount: acceptedCountByBook.get(book.id) ?? 0,
       latestAiRun: latestRunByBook.get(book.id) ?? null,
     };

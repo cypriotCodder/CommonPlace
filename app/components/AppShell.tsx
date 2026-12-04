@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useRef, type ReactNode } from 'react';
-import { BookOpenIcon, BookOpenTextIcon, BooksIcon, SparkleIcon, ArrowRightIcon } from '@phosphor-icons/react';
+import { BookOpenIcon, BookOpenTextIcon, BooksIcon, MagnifyingGlassIcon, SparkleIcon, ArrowRightIcon } from '@phosphor-icons/react';
 import { AppearanceControl } from './AppearanceControl';
 import { BookReaderView } from './BookReaderView';
+import { QuickSwitcher } from './QuickSwitcher';
 import { clothClass } from './book-api';
 import { useStudy, viewLabels, type AppView } from './StudyProvider';
 
@@ -47,7 +48,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [view, navigation, readerBookId]);
 
   if (readerBookId) {
-    return <BookReaderView />;
+    return (
+      <>
+        <BookReaderView />
+        <QuickSwitcher />
+      </>
+    );
   }
 
   const tabLabel = studyTab === 'read' ? 'Reading & Notes' : studyTab === 'practice' ? 'Practice' : 'Review Queue';
@@ -149,12 +155,26 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span>{viewLabels[view]}</span>
             {view === 'study' && <span className="topbar-subtitle">· {tabLabel}</span>}
           </div>
-          <AppearanceControl />
+          <div className="topbar-controls">
+            <button
+              type="button"
+              className="topbar-jump-btn"
+              aria-label="Open quick switcher"
+              title="Quick switcher (Cmd/Ctrl+K)"
+              onClick={() => window.dispatchEvent(new Event('commonplace:open-quick-switcher'))}
+            >
+              <MagnifyingGlassIcon size={15} aria-hidden="true" />
+              <span className="topbar-jump-label">Jump</span>
+              <kbd className="kbd-hint topbar-jump-kbd" aria-hidden="true">⌘K</kbd>
+            </button>
+            <AppearanceControl />
+          </div>
         </header>
         <div className="app-content" ref={contentRef}>
           {children}
         </div>
       </main>
+      <QuickSwitcher />
     </div>
   );
 }

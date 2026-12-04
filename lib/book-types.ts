@@ -19,12 +19,13 @@ export interface LibraryBook {
   lastUnitId?: string | null;
   lastLocation?: string | null;
   lastOrdinal?: number | null;
+  readUnitsCount?: number;
   acceptedCount?: number;
   latestAiRun?: LibraryBookAiSummary | null;
   _count: { units: number; passages: number };
 }
-export interface BookUnitSummary { id: string; ordinal: number; location: string }
-export interface SourceUnit { id: string; bookId: string; location: string; text: string }
+export interface BookUnitSummary { id: string; ordinal: number; location: string; readAt?: string | null }
+export interface SourceUnit { id: string; bookId: string; location: string; text: string; readAt?: string | null }
 export type BookGuidePriority = 'essential' | 'useful' | 'optional' | 'saved';
 export interface BookGuideItem {
   id: string;
