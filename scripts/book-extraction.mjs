@@ -114,7 +114,7 @@ export async function extractBook(bytes, format, onProgress = () => {}) {
         const page = await pdf.getPage(index);
         const content = await page.getTextContent();
         const text = content.items.filter(item => 'str' in item).map(item => item.str + (item.hasEOL ? '\n' : ' ')).join('').trim();
-        add(text, `PDF page ${index}`); page.cleanup(); onProgress(index, pdf.numPages);
+        add(text, `Page ${index}`); page.cleanup(); onProgress(index, pdf.numPages);
       }
     } finally { await task.destroy(); }
   } else {

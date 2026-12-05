@@ -207,7 +207,7 @@ test('all views and Apple Books themes (Light, Sepia, Dark) pass WCAG AA and sta
   await helpButton.click();
   const help = page.getByRole('region', { name: 'How Commonplace works' });
   await expect(help).toContainText('Key chapter');
-  await expect(help).toContainText('Parts checked');
+  await expect(help).toContainText('Parts read');
   await accessibility(page);
   await page.keyboard.press('Escape');
   await expect(help).toHaveCount(0);

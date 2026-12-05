@@ -339,7 +339,10 @@ export function LibraryView() {
             onChange={event => setFilterQuery(event.target.value)}
           />
         </div>
-        <span className="pill-tag">{books.length} of 200 books</span>
+        <span className="pill-tag">
+          {books.length} {books.length === 1 ? 'book' : 'books'}
+          {books.length >= 180 ? ` · room for ${200 - books.length} more` : ''}
+        </span>
       </div>
 
       {!loaded && !loadError && <p role="status" className="field-hint">Loading your library…</p>}
@@ -362,8 +365,9 @@ export function LibraryView() {
             const aiCount = item.latestAiRun?.discoveriesCount ?? 0;
             const statusText = item.status === 'ready'
               ? [
-                  `${item._count.units} sections`,
-                  item.lastOrdinal !== null && item.lastOrdinal !== undefined ? `at ${item.lastOrdinal + 1}` : null,
+                  item.lastOrdinal !== null && item.lastOrdinal !== undefined
+                    ? `Section ${item.lastOrdinal + 1} of ${item._count.units}`
+                    : `${item._count.units} ${item._count.units === 1 ? 'section' : 'sections'}`,
                   aiCount > 0 ? `${aiCount} ideas` : null,
                 ].filter(Boolean).join(' · ')
               : item.status === 'extracting'
@@ -487,7 +491,7 @@ export function LibraryView() {
                           <>
                             <span>{ideasLabel}</span>
                             <span className="fact-note">
-                              {scanDone ? 'Whole book checked' : `${run.scannedChunks} of ${run.totalChunks} parts checked`} · reported by AI
+                              {scanDone ? 'Whole book read by AI' : `${run.scannedChunks} of ${run.totalChunks} parts read by AI so far`}
                             </span>
                           </>
                         )}

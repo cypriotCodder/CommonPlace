@@ -336,7 +336,7 @@ export function QuickSwitcher() {
               id="quick-switcher-input"
               type="search"
               className="quick-switcher-input"
-              placeholder="Jump to a book, chapter, or destination…"
+              placeholder="Find a book, chapter, or view…"
               value={query}
               autoFocus
               onChange={event => {

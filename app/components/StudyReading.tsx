@@ -227,24 +227,29 @@ export function StudyReading() {
     );
   }
 
+  // With books in scope the toggle sits in the digest's meta row instead of a row of its own.
+  const notesToggle = (
+    <button
+      type="button"
+      className="btn-ghost notes-toggle"
+      aria-pressed={showNotes}
+      onClick={() => setShowNotes(value => !value)}
+    >
+      <NotePencilIcon size={16} aria-hidden="true" />
+      <span>{showNotes ? 'Hide notes' : 'Show notes'}</span>
+    </button>
+  );
+
   return (
     <div>
-      <div className="actions" style={{ justifyContent: hasScopedBooks ? 'flex-end' : 'space-between', marginBottom: 14 }}>
-        {!hasScopedBooks && (
+      {!hasScopedBooks && (
+        <div className="actions" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
           <span className="field-hint" style={{ margin: 0 }}>
             Starter lesson progress: {completedCount} of 5 activities · {data.read ? 'Read' : 'Unread'} · {data.practice ? 'Practiced' : 'Not practiced'} · {confidentCount} / 3 confident
           </span>
-        )}
-        <button
-          type="button"
-          className="btn-ghost"
-          aria-pressed={showNotes}
-          onClick={() => setShowNotes(value => !value)}
-        >
-          <NotePencilIcon size={16} aria-hidden="true" />
-          <span>{showNotes ? 'Hide notes' : 'Show notes'}</span>
-        </button>
-      </div>
+          {notesToggle}
+        </div>
+      )}
 
       <div className={`reading-grid${showNotes ? '' : ' notes-collapsed'}`}>
         <div style={{ display: 'grid', gap: 24, minWidth: 0 }}>
@@ -258,6 +263,7 @@ export function StudyReading() {
                     <span>{scopedBooks[0]._count.units} {scopedBooks[0]._count.units === 1 ? 'section' : 'sections'}</span>
                     <span>{scopedMaterials.length} accepted {scopedMaterials.length === 1 ? 'idea' : 'ideas'}</span>
                     <span>{manualPassages.length} saved {manualPassages.length === 1 ? 'passage' : 'passages'}</span>
+                    {notesToggle}
                   </div>
                 </>
               ) : (
@@ -269,6 +275,7 @@ export function StudyReading() {
                   <div className="article-meta">
                     <span>{scopedMaterials.length} accepted {scopedMaterials.length === 1 ? 'idea' : 'ideas'}</span>
                     <span>{manualPassages.length} saved {manualPassages.length === 1 ? 'passage' : 'passages'}</span>
+                    {notesToggle}
                   </div>
                 </>
               )}
@@ -336,7 +343,7 @@ export function StudyReading() {
                   </div>
                   <div className="actions">
                     <button type="button" className="btn-ghost" onClick={() => openBookReader(scopedBooks[0].id)}>
-                      Open book reader <ArrowRightIcon size={14} aria-hidden="true" />
+                      Read book <ArrowRightIcon size={14} aria-hidden="true" />
                     </button>
                     <button type="button" className="btn-ghost" onClick={() => navigate('library')}>
                       Search in Library <ArrowRightIcon size={14} aria-hidden="true" />
@@ -361,7 +368,7 @@ export function StudyReading() {
                     <div className="actions">
                       <button type="button" className="btn" onClick={() => openBookReader(scopedBooks[0].id)}>
                         <BookOpenIcon size={16} aria-hidden="true" />
-                        <span>Open book reader</span>
+                        <span>Read book</span>
                       </button>
                       <button
                         type="button"

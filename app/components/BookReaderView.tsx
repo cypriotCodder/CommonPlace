@@ -290,7 +290,8 @@ export function BookReaderView() {
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
-  }, [textMatchNonce]);
+    // Re-run once the prose is on the page: the match can arrive a render before the section text mounts.
+  }, [textMatchNonce, unitLoading, readerUnit]);
 
   useEffect(() => {
     if (!activeBookId || !activeUnitId) return;
@@ -776,7 +777,7 @@ export function BookReaderView() {
                   <div className="reader-guide-pill-panel">
                     {activeGuide.runId && activeGuide.totalChunks > 0 && activeGuide.scannedChunks < activeGuide.totalChunks && (
                       <p className="field-hint" style={{ margin: 0 }}>
-                        Based on {activeGuide.scannedChunks} of {activeGuide.totalChunks} parts of the book checked so far.{' '}
+                        Based on {activeGuide.scannedChunks} of {activeGuide.totalChunks} parts of the book read so far.{' '}
                         <button type="button" className="btn-ghost" style={{ padding: 0 }} onClick={() => openBookInWorkspace(readerBook.id)}>
                           Keep finding ideas in AI Workspace
                         </button>

@@ -705,7 +705,7 @@ test('Study tab scopes to 1, 2, or all books across digest, chapter reader, per-
   expect(bookNoteWrites[0]).toEqual({ bookId: bookA, notes: 'Updated note on Philosophy' });
 
   // Open the dedicated full-focus book reader from the Study header
-  await page.getByRole('button', { name: 'Read book' }).click();
+  await page.locator('.study-topbar').getByRole('button', { name: 'Read book' }).click();
   const reader = page.locator('[data-view="reader"]');
   await expect(reader).toBeVisible();
   await expect(page.locator('.app-sidebar')).toHaveCount(0);
@@ -967,7 +967,7 @@ test('direct on-page Book Reader highlighting, mark chapters read, Quick Switche
   await page.route('**/api/materials', route => route.fulfill({ json: [] }));
 
   await open(page);
-  await page.getByRole('button', { name: 'Read book' }).click();
+  await page.locator('.study-topbar').getByRole('button', { name: 'Read book' }).click();
   const reader = page.locator('[data-view="reader"]');
   await expect(reader.getByRole('heading', { name: 'Chapter 1: Nature of Complexity', level: 1 })).toBeVisible();
 

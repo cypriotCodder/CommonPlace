@@ -71,8 +71,8 @@ export function HelpControl() {
           <dl className="help-terms">
             <dt>Key chapter</dt>
             <dd>A chapter where the AI found at least one idea worth learning.</dd>
-            <dt>Parts checked</dt>
-            <dd>The AI reads a book in parts; this shows how much of it has been read so far.</dd>
+            <dt>Parts read</dt>
+            <dd>The AI reads a book a few pages at a time (in parts). “3 of 8 parts read” means it has read that much of the book so far.</dd>
             <dt>Starter lesson</dt>
             <dd>A short built-in lesson on database indexing for trying Practice and Review. Turn it on or off from the Study book menu.</dd>
             <dt>Confident</dt>

@@ -50,8 +50,8 @@
 
   --mark-essential-bg: #faecd4;
   --mark-essential-border: #b86812;
-  --mark-useful-bg: #e3efe8;
-  --mark-useful-border: #2e6b53;
+  --mark-useful-bg: #f0e4ee;
+  --mark-useful-border: #7d4672;
   --mark-optional-bg: #eceae3;
   --mark-optional-border: #7c766c;
   --mark-saved-bg: #e4ecf4;
@@ -106,8 +106,8 @@
 
     --mark-essential-bg: #3a2a15;
     --mark-essential-border: #e8a33a;
-    --mark-useful-bg: #1e352b;
-    --mark-useful-border: #67b396;
+    --mark-useful-bg: #33222f;
+    --mark-useful-border: #cf94c2;
     --mark-optional-bg: #2c2c30;
     --mark-optional-border: #8c8a84;
     --mark-saved-bg: #202f3f;
@@ -161,8 +161,8 @@
 
   --mark-essential-bg: #f2dcae;
   --mark-essential-border: #9c560f;
-  --mark-useful-bg: #dce5cd;
-  --mark-useful-border: #44663f;
+  --mark-useful-bg: #e9d6d9;
+  --mark-useful-border: #7a4762;
   --mark-optional-bg: #e4d8c0;
   --mark-optional-border: #827057;
   --mark-saved-bg: #dbe2e6;
@@ -211,8 +211,8 @@
 
   --mark-essential-bg: #3a2a15;
   --mark-essential-border: #e8a33a;
-  --mark-useful-bg: #1e352b;
-  --mark-useful-border: #67b396;
+  --mark-useful-bg: #33222f;
+  --mark-useful-border: #cf94c2;
   --mark-optional-bg: #2c2c30;
   --mark-optional-border: #8c8a84;
   --mark-saved-bg: #202f3f;
@@ -1481,6 +1481,12 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
   margin: 0 0 22px;
 }
 
+.article-meta .notes-toggle {
+  margin-left: auto;
+  padding: 0;
+  font-size: 13px;
+}
+
 .article-meta {
   display: flex;
   flex-wrap: wrap;
@@ -1987,18 +1993,29 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
   gap: 16px;
 }
 
+/* The meta row already draws a rule; the first section must not draw a second one. */
+.article-meta + .digest-section {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
 .digest-idea-list {
   display: grid;
-  gap: 16px;
+  gap: 0;
 }
 
 .digest-idea-card {
-  background: var(--surface-subtle);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 16px 18px;
+  /* An entry in the digest page, separated by rules — not a card inside the paper card. */
+  padding: 20px 0;
+  border-top: 1px solid var(--border);
   display: grid;
   gap: 10px;
+}
+
+.digest-idea-card:first-child {
+  border-top: 0;
+  padding-top: 4px;
 }
 
 .digest-idea-head {
@@ -2026,8 +2043,7 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
 /* Source quote inside an idea card: set as quotation, not another card. */
 .digest-idea-quote {
   margin: 2px 0 0;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
+  padding-left: 16px;
   display: grid;
   gap: 8px;
 }
@@ -2206,27 +2222,27 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
 }
 
 .badge-essential {
-  background: var(--ok-bg);
-  color: var(--ok-ink);
-  border: 1px solid var(--ok-border);
+  background: var(--mark-essential-bg);
+  color: var(--ink);
+  border: 1px solid var(--mark-essential-border);
 }
 
 .badge-useful {
-  background: var(--warn-bg);
-  color: var(--warn-ink);
-  border: 1px solid var(--warn-border);
+  background: var(--mark-useful-bg);
+  color: var(--ink);
+  border: 1px solid var(--mark-useful-border);
 }
 
 .badge-optional {
-  background: var(--surface-subtle);
-  color: var(--muted);
-  border: 1px solid var(--border);
+  background: var(--mark-optional-bg);
+  color: var(--ink);
+  border: 1px solid var(--mark-optional-border);
 }
 
 .badge-saved {
-  background: var(--accent-soft);
+  background: var(--mark-saved-bg);
   color: var(--ink);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--mark-saved-border);
 }
 
 /* Chapter reading brief & inline highlights */
@@ -2330,7 +2346,8 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
   font: inherit;
   color: var(--ink);
   background: none;
-  border-radius: 4px;
+  /* Square bottom corners keep the priority underline straight at both ends. */
+  border-radius: 3px 3px 0 0;
   cursor: pointer;
   border-bottom: 2px solid transparent;
   box-decoration-break: clone;
@@ -3571,6 +3588,10 @@ dialog.quick-switcher-dialog::backdrop {
 /* Library: selected-book side sheet */
 .book-sheet {
   width: min(460px, 96vw);
+  /* A reading surface full of facts: solid paper so the shelf's buttons do not blur through. */
+  background: var(--surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 .book-sheet-body {
   flex: 1;
@@ -3871,7 +3892,7 @@ dialog.quick-switcher-dialog::backdrop {
 }
 
 @media (forced-colors: active) {
-  .panel-card, .reading-paper, .practice-card, .flash-card, .draft-card, .discovery-row, .stage-step, .btn, .choice-btn, .aa-popover, .scope-chip, .mode-pill, .digest-idea-card, .chapter-guide-card, .chapter-guide-item, .chapter-skim-bar, .highlight-inspector, .book-page, .reader-drawer, .reader-guide-pill-trigger, .ai-grid-card, .ai-preview-box, .reader-selection-bar, dialog.quick-switcher-dialog, .topbar-jump-btn, .kbd-hint {
+  .panel-card, .reading-paper, .practice-card, .flash-card, .draft-card, .discovery-row, .stage-step, .btn, .choice-btn, .aa-popover, .scope-chip, .mode-pill, .chapter-guide-card, .chapter-guide-item, .chapter-skim-bar, .highlight-inspector, .book-page, .reader-drawer, .reader-guide-pill-trigger, .ai-grid-card, .ai-preview-box, .reader-selection-bar, dialog.quick-switcher-dialog, .topbar-jump-btn, .kbd-hint {
     border: 1px solid CanvasText;
   }
   .reader-mark {

@@ -174,17 +174,23 @@ function DraftReviewDrawer({
       <div className="reader-drawer-head">
         <div className="actions" style={{ gap: 8 }}>
           <span className={`pill-tag${draft.status === 'accepted' ? ' accent' : ''}`}>{statusLabel}</span>
-          <span className="field-hint" style={{ margin: 0 }}>
-            {index + 1} of {total}
-          </span>
+          {total > 1 && (
+            <span className="field-hint" style={{ margin: 0 }}>
+              {index + 1} of {total}
+            </span>
+          )}
         </div>
         <div className="actions" style={{ gap: 4 }}>
-          <button type="button" className="reader-turn-btn" aria-label="Previous draft" disabled={!onPrev || busy} onClick={() => onPrev?.()}>
-            <ArrowLeftIcon size={14} aria-hidden="true" />
-          </button>
-          <button type="button" className="reader-turn-btn" aria-label="Next draft" disabled={!onNext || busy} onClick={() => onNext?.()}>
-            <ArrowRightIcon size={14} aria-hidden="true" />
-          </button>
+          {total > 1 && (
+            <>
+            <button type="button" className="reader-turn-btn" aria-label="Previous draft" disabled={!onPrev || busy} onClick={() => onPrev?.()}>
+              <ArrowLeftIcon size={14} aria-hidden="true" />
+            </button>
+            <button type="button" className="reader-turn-btn" aria-label="Next draft" disabled={!onNext || busy} onClick={() => onNext?.()}>
+              <ArrowRightIcon size={14} aria-hidden="true" />
+            </button>
+            </>
+          )}
           <button type="button" className="reader-bar-btn" aria-label="Close draft review" onClick={onClose}>
             <XIcon size={17} aria-hidden="true" />
           </button>
@@ -204,7 +210,7 @@ function DraftReviewDrawer({
           <div className="actions" style={{ marginTop: 8 }}>
             <button type="button" className="btn-ghost" style={{ padding: 0 }} onClick={onReadInBook}>
               <BookOpenIcon size={14} aria-hidden="true" />
-              <span>Read in Book Reader</span>
+              <span>Read in book</span>
             </button>
             <button type="button" className="btn-ghost" style={{ padding: 0 }} disabled={loadingContext} onClick={toggleContext}>
               {loadingContext ? 'Loading…' : contextUnit ? 'Hide chapter text' : 'Inspect chapter text'}
@@ -416,15 +422,19 @@ function IdeaDetailDrawer({
       <div className="reader-drawer-head">
         <div className="actions" style={{ gap: 8 }}>
           <span className={`guide-badge badge-${discovery.priority}`}>{priorityLabels[discovery.priority]}</span>
-          <span className="field-hint" style={{ margin: 0 }}>{index + 1} of {total}</span>
+          {total > 1 && <span className="field-hint" style={{ margin: 0 }}>{index + 1} of {total}</span>}
         </div>
         <div className="actions" style={{ gap: 4 }}>
-          <button type="button" className="reader-turn-btn" aria-label="Previous idea" disabled={!onPrev} onClick={() => onPrev?.()}>
-            <ArrowLeftIcon size={14} aria-hidden="true" />
-          </button>
-          <button type="button" className="reader-turn-btn" aria-label="Next idea" disabled={!onNext} onClick={() => onNext?.()}>
-            <ArrowRightIcon size={14} aria-hidden="true" />
-          </button>
+          {total > 1 && (
+            <>
+            <button type="button" className="reader-turn-btn" aria-label="Previous idea" disabled={!onPrev} onClick={() => onPrev?.()}>
+              <ArrowLeftIcon size={14} aria-hidden="true" />
+            </button>
+            <button type="button" className="reader-turn-btn" aria-label="Next idea" disabled={!onNext} onClick={() => onNext?.()}>
+              <ArrowRightIcon size={14} aria-hidden="true" />
+            </button>
+            </>
+          )}
           <button type="button" className="reader-bar-btn" aria-label="Close idea details" onClick={onClose}>
             <XIcon size={17} aria-hidden="true" />
           </button>
@@ -448,7 +458,7 @@ function IdeaDetailDrawer({
           <div className="actions" style={{ marginTop: 10 }}>
             <button type="button" className="btn-ghost" style={{ padding: 0 }} onClick={onReadInBook}>
               <BookOpenIcon size={14} aria-hidden="true" />
-              <span>Read in Book Reader</span>
+              <span>Read in book</span>
             </button>
             <button type="button" className="btn-ghost" style={{ padding: 0 }} disabled={loadingContext} onClick={toggleContext}>
               {loadingContext ? 'Loading…' : contextUnit ? 'Hide chapter text' : 'Inspect chapter text'}
@@ -1013,7 +1023,7 @@ export function AiWorkspaceView() {
                     <p className="field-hint" style={{ margin: '4px 0 0' }}>
                       {page.run.stage === 'generating'
                         ? `${page.run.generated} of ${page.run.targetCount || selectedDiscoveriesCount} drafts ready`
-                        : `${page.run.nextChunk} of ${page.run.totalChunks} parts checked · ${discoveries.length} ideas found so far`}
+                        : `${page.run.nextChunk} of ${page.run.totalChunks} parts read · ${discoveries.length} ideas found so far`}
                     </p>
                   </div>
                   <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => runAction('pause')}>
@@ -1078,7 +1088,7 @@ export function AiWorkspaceView() {
                 <div className="actions" style={{ justifyContent: 'space-between' }}>
                   <div>
                     <h2 className="ai-next-title">
-                      Paused · {page.run.nextChunk} of {page.run.totalChunks} parts checked
+                      Paused · {page.run.nextChunk} of {page.run.totalChunks} parts read
                     </h2>
                     <p className="field-hint" style={{ margin: '4px 0 0' }}>
                       {discoveries.length} ideas found so far. Finish the book for a full ranking, or make practice from what you have.
@@ -1295,7 +1305,9 @@ export function AiWorkspaceView() {
                   {preview && (
                     <p className="field-hint" style={{ margin: '4px 0 0' }}>
                       {page
-                        ? `${page.run.nextChunk} of ${page.run.totalChunks} parts checked`
+                        ? page.run.nextChunk >= page.run.totalChunks
+                          ? 'Whole book read'
+                          : `${page.run.nextChunk} of ${page.run.totalChunks} parts read`
                         : `${preview.totalChunks} parts · about ${preview.totalCalls} requests`}
                     </p>
                   )}
@@ -1640,7 +1652,7 @@ export function AiWorkspaceView() {
 
           {page && !running && !hasDiscoveries && !hasDrafts && (
             <div className="panel-card empty-state">
-              <h3>No usable ideas found in the parts checked so far.</h3>
+              <h3>No usable ideas found in the parts read so far.</h3>
               <p>Continue finding ideas if parts remain, or start over from the beginning.</p>
             </div>
           )}
