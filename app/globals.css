@@ -673,7 +673,19 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
   box-shadow: 0 4px 12px -2px rgba(34, 24, 12, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 .btn:active:not(:disabled) { transform: scale(0.98); }
-.btn:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
+.btn:disabled {
+  /* Readable but clearly inactive: neutral fill instead of a washed-out accent. */
+  cursor: not-allowed;
+  background-color: var(--surface-subtle);
+  background-image: none;
+  border-color: var(--border);
+  color: var(--muted);
+  box-shadow: none;
+}
+.btn:disabled .kbd-hint.kbd-on-accent {
+  border-color: var(--border-strong);
+  color: var(--muted);
+}
 
 .btn-secondary {
   background-color: var(--surface);
@@ -3675,6 +3687,70 @@ dialog.quick-switcher-dialog::backdrop {
 
 .run-start-over {
   margin-left: auto;
+}
+
+/* Help popover and the shared How-it-works steps */
+.help-popover {
+  /* Long reading text: solid paper, not see-through glass. */
+  background: var(--surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  width: min(400px, calc(100vw - 24px));
+  max-height: min(70vh, 640px);
+  overflow-y: auto;
+  gap: 14px;
+}
+
+.help-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.how-steps {
+  margin: 0;
+  padding-left: 1.4em;
+  display: grid;
+  gap: 10px;
+  text-align: left;
+}
+
+.how-steps li {
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink-reading);
+}
+
+.how-steps li::marker {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.empty-state .how-steps {
+  max-width: 34rem;
+  margin: 6px 0 8px;
+}
+
+.help-terms {
+  margin: 0;
+  display: grid;
+  gap: 4px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.help-terms dt {
+  font-weight: 600;
+  color: var(--ink);
+  margin-top: 6px;
+}
+
+.help-terms dd {
+  margin: 0;
+  color: var(--ink-reading);
 }
 
 /* Placeholders use the muted ink of each theme (browser default grey fails AA on dark paper). */

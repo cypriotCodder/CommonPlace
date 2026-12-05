@@ -1,13 +1,38 @@
+const UNREACHABLE = 'Commonplace could not be reached on this computer. Check that the app is still running, then try again.';
+const UNEXPECTED = 'Commonplace sent an unexpected response. Reload the page and try again.';
+
+/** Turn a failed local API response into a message that names the problem and the way forward. */
+export function describeApiFailure(status: number, serverMessage: string | undefined): string {
+  const message = serverMessage?.trim();
+  if (status === 403) return 'This request was blocked because it did not come from the Commonplace window. Reload the page and try again.';
+  if (status === 404) return `${message || 'That item no longer exists.'} It may have been deleted; reload the page to refresh the list.`;
+  if (status >= 500) return 'Something went wrong while saving or loading. Your other work is safe; try again, and restart Commonplace if it keeps happening.';
+  return message || UNEXPECTED;
+}
+
 export async function bookApi<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(url, { cache: 'no-store', ...options });
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error || 'The operation could not be completed.');
+  let response: Response;
+  try {
+    response = await fetch(url, { cache: 'no-store', ...options });
+  } catch {
+    throw new Error(UNREACHABLE);
+  }
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    if (response.ok) throw new Error(UNEXPECTED);
+  }
+  if (!response.ok) {
+    const serverMessage = body && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? body.error : undefined;
+    throw new Error(describeApiFailure(response.status, serverMessage));
+  }
   return body as T;
 }
 export function jsonOptions(method: string, value: unknown): RequestInit {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) };
 }
-export function errorMessage(error: unknown) { return error instanceof Error ? error.message : 'Please try again.'; }
+export function errorMessage(error: unknown) { return error instanceof Error && error.message ? error.message : 'Something went wrong. Please try again.'; }
 export function passagesChanged() { window.dispatchEvent(new Event('commonplace:passages-changed')); }
 export function booksChanged() { window.dispatchEvent(new Event('commonplace:books-changed')); }
 const CLOTH_COUNT = 6;

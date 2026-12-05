@@ -905,6 +905,7 @@ test('direct on-page Book Reader highlighting, mark chapters read, Quick Switche
   await page.route(`**/api/books/${bookId}/units`, route => route.fulfill({
     json: unitsState.map(({ id, ordinal, location, readAt }) => ({ id, ordinal, location, readAt })),
   }));
+  let failNextReadPatch = true;
   await page.route(`**/api/books/${bookId}/units/*`, async route => {
     const unitId = route.request().url().split('/').pop()!;
     const unit = unitsState.find(u => u.id === unitId);
@@ -913,6 +914,11 @@ test('direct on-page Book Reader highlighting, mark chapters read, Quick Switche
       return;
     }
     if (route.request().method() === 'PATCH') {
+      if (failNextReadPatch) {
+        failNextReadPatch = false;
+        await route.fulfill({ status: 500, json: { error: 'internal' } });
+        return;
+      }
       const body = route.request().postDataJSON() as { read: boolean };
       unit.readAt = body.read ? new Date().toISOString() : null;
       await route.fulfill({ json: { id: unit.id, readAt: unit.readAt } });
@@ -1038,6 +1044,10 @@ test('direct on-page Book Reader highlighting, mark chapters read, Quick Switche
 
   // 3. Mark chapters read persists and updates Chapters drawer & Library progress strip
   const markReadBtn = reader.getByRole('button', { name: 'Mark read', exact: true });
+  // A failed save says what happened and what to do; the control stays usable.
+  await markReadBtn.click();
+  await expect(reader.getByRole('alert')).toContainText('try again, and restart Commonplace if it keeps happening');
+  await expect(markReadBtn).toBeEnabled();
   await markReadBtn.click();
   await expect(reader.getByRole('button', { name: 'Read', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(reader.locator('.reader-read-notice')).toContainText('Marked "Chapter 1: Nature of Complexity" as read.');

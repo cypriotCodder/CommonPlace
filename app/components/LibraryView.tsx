@@ -5,6 +5,7 @@ import { ArrowRightIcon, BookOpenIcon, MagnifyingGlassIcon, PlusIcon, SparkleIco
 import type { LibraryBook } from '../../lib/book-types';
 import { bookApi, booksChanged, clothClass, errorMessage, jsonOptions, passagesChanged } from './book-api';
 import { useStudy } from './StudyProvider';
+import { HowItWorksSteps } from './HowItWorks';
 
 type SearchResult = { id: string; location: string; snippet: string };
 
@@ -347,6 +348,7 @@ export function LibraryView() {
         <div className="panel-card empty-state">
           <h2>Your shelf is empty.</h2>
           <p>Import a text-based PDF or EPUB to read it, save exact quotations, and turn its key ideas into practice.</p>
+          <HowItWorksSteps />
           <button type="button" className="btn" onClick={() => setShowImport(true)}>
             <PlusIcon size={16} weight="bold" aria-hidden="true" />
             <span>Add your first book</span>

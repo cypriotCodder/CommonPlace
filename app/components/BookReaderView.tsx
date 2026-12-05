@@ -84,6 +84,7 @@ export function BookReaderView() {
   const [textMatchNonce, setTextMatchNonce] = useState(0);
   const [readToggleBusy, setReadToggleBusy] = useState(false);
   const [readNotice, setReadNotice] = useState<{ unitId: string; text: string; canUndo: boolean } | null>(null);
+  const [readError, setReadError] = useState('');
   const [chromeReceded, setChromeReceded] = useState(false);
 
   // Optional inline passage clipper
@@ -305,6 +306,7 @@ export function BookReaderView() {
     setInlineSelection(null);
     setInlineStatus('');
     setInlineError('');
+    setReadError('');
     bookApi<SourceUnit>(`/api/books/${activeBookId}/units/${activeUnitId}`)
       .then(unit => {
         if (!cancelled) setReaderUnit(unit);
@@ -538,7 +540,7 @@ export function BookReaderView() {
   async function toggleUnitRead(unitId: string, nextRead: boolean) {
     if (!readerBook || readToggleBusy) return;
     setReadToggleBusy(true);
-    setInlineError('');
+    setReadError('');
     try {
       const updated = await bookApi<{ id: string; readAt: string | null }>(
         `/api/books/${readerBook.id}/units/${unitId}`,
@@ -557,7 +559,7 @@ export function BookReaderView() {
       setReadNotice({ unitId, text: nextRead ? `Marked "${label}" as read.` : `Marked "${label}" as unread.`, canUndo: nextRead });
       booksChanged();
     } catch (err) {
-      setInlineError(errorMessage(err));
+      setReadError(errorMessage(err));
     } finally {
       setReadToggleBusy(false);
     }
@@ -1037,6 +1039,15 @@ export function BookReaderView() {
                 )}
               </div>
             </nav>
+          )}
+
+          {readError && (
+            <div className="error-banner reader-read-notice" role="alert">
+              <span>{readError}</span>
+              <button type="button" className="btn-ghost" aria-label="Dismiss message" onClick={() => setReadError('')}>
+                <XIcon size={15} aria-hidden="true" />
+              </button>
+            </div>
           )}
 
           <div role="status" className={readNotice && readNotice.unitId === activeUnitId ? 'reader-inline-status reader-read-notice' : 'visually-hidden'}>

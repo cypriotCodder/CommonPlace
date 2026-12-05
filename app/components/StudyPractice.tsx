@@ -199,9 +199,12 @@ export function StudyPractice() {
 
       <div className="actions">
         {!submitted ? (
-          <button type="button" className="btn" id="check" disabled={!choice || busy} onClick={submitCurated}>
-            Check my thinking
-          </button>
+          <>
+            <button type="button" className="btn" id="check" disabled={!choice || busy} onClick={submitCurated} aria-describedby={!choice ? 'check-reason' : undefined}>
+              Check my thinking
+            </button>
+            {!choice && <span id="check-reason" className="field-hint" style={{ margin: 0 }}>Choose a query first.</span>}
+          </>
         ) : (
           <>
             <button type="button" className="btn btn-secondary" id="retry" ref={retryRef} onClick={retryCurated}>
@@ -337,9 +340,12 @@ export function StudyPractice() {
             </fieldset>
             {!bookFeedback && (
               <div>
-                <button type="submit" className="btn" disabled={bookBusy || !bookChoice}>
+                <button type="submit" className="btn" disabled={bookBusy || !bookChoice} aria-describedby={!bookChoice ? 'book-check-reason' : undefined}>
                   {bookBusy ? 'Checking…' : 'Check this answer'}
                 </button>
+                {!bookChoice && (
+                  <p id="book-check-reason" className="field-hint" style={{ margin: '8px 0 0' }}>Choose an answer first.</p>
+                )}
               </div>
             )}
           </form>

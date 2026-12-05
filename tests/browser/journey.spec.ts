@@ -123,6 +123,8 @@ test('library visual shelf import, keyboard selection, exact saved passage, and 
   await page.reload();
   await expect(page.locator('.app-shell')).toBeVisible();
   await navigate(page, 'Library');
+  // First run explains the Library → AI Workspace → Study loop.
+  await expect(page.locator('.empty-state .how-steps li')).toHaveCount(3);
 
   await page.getByRole('button', { name: 'Add book', exact: true }).click();
   await page.getByLabel('File', { exact: true }).setInputFiles(path.join(__dirname, '../fixtures/indexes.epub'));
@@ -199,6 +201,17 @@ test('all views and Apple Books themes (Light, Sepia, Dark) pass WCAG AA and sta
   await accessibility(page);
   await openStudyTab(page, 'Review Queue');
   await accessibility(page);
+
+  // Help explains the loop and the interface's terms, passes axe, and closes with Esc back to its trigger.
+  const helpButton = page.getByRole('button', { name: 'How Commonplace works' });
+  await helpButton.click();
+  const help = page.getByRole('region', { name: 'How Commonplace works' });
+  await expect(help).toContainText('Key chapter');
+  await expect(help).toContainText('Parts checked');
+  await accessibility(page);
+  await page.keyboard.press('Escape');
+  await expect(help).toHaveCount(0);
+  await expect(helpButton).toBeFocused();
   expect(external).toEqual([]);
 });
 

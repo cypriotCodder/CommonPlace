@@ -1,0 +1,89 @@
+'use client';
+
+import { useEffect, useId, useRef, useState } from 'react';
+import { QuestionIcon } from '@phosphor-icons/react';
+import { PriorityGlossary } from './PriorityGlossary';
+
+/** The Library → AI Workspace → Study loop, in the product's own words. Shared by the empty Library and Help. */
+export function HowItWorksSteps() {
+  return (
+    <ol className="how-steps">
+      <li>
+        <strong>Library</strong>
+        <span>Import a PDF or EPUB. Read it in the Book Reader and save exact quotations as you go.</span>
+      </li>
+      <li>
+        <strong>AI Workspace</strong>
+        <span>An AI reads the whole book, flags its key ideas, and drafts practice from them. You check every draft against its source quote before accepting it.</span>
+      </li>
+      <li>
+        <strong>Study</strong>
+        <span>Practice applied challenges, then review recall cards when they come due. Accepted ideas also mark key chapters in the Reader.</span>
+      </li>
+    </ol>
+  );
+}
+
+/** Top-bar Help: the loop plus the terms the interface uses. Non-modal, like the Aa control. */
+export function HelpControl() {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    }
+    function onPointerDown(event: MouseEvent) {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={wrapRef} className="topbar-actions">
+      <button
+        ref={triggerRef}
+        type="button"
+        className="aa-trigger"
+        aria-expanded={open}
+        aria-controls={panelId}
+        aria-label="How Commonplace works"
+        title="How Commonplace works"
+        onClick={() => setOpen(value => !value)}
+      >
+        <QuestionIcon size={17} aria-hidden="true" />
+      </button>
+      {open && (
+        <div id={panelId} className="aa-popover help-popover" role="region" aria-label="How Commonplace works">
+          <h2 className="help-title">How Commonplace works</h2>
+          <HowItWorksSteps />
+          <dl className="help-terms">
+            <dt>Key chapter</dt>
+            <dd>A chapter where the AI found at least one idea worth learning.</dd>
+            <dt>Parts checked</dt>
+            <dd>The AI reads a book in parts; this shows how much of it has been read so far.</dd>
+            <dt>Starter lesson</dt>
+            <dd>A short built-in lesson on database indexing for trying Practice and Review. Turn it on or off from the Study book menu.</dd>
+            <dt>Confident</dt>
+            <dd>Your own rating after recalling a card. It schedules the next review; it is not a test score.</dd>
+          </dl>
+          <PriorityGlossary />
+          <p className="field-hint" style={{ margin: 0 }}>
+            Books, notes and progress are saved only on this computer. Book text leaves it only when you confirm an AI step.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

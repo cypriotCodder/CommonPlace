@@ -342,7 +342,7 @@ function DraftReviewDrawer({
                 <span>I reviewed this material against the source passage.</span>
               </label>
               <div className="actions">
-                <button type="submit" className="btn" disabled={busy || !reviewed} aria-keyshortcuts="Meta+Enter Control+Enter">
+                <button type="submit" className="btn" disabled={busy || !reviewed} aria-keyshortcuts="Meta+Enter Control+Enter" aria-describedby={!reviewed ? 'accept-reason' : undefined}>
                   <CheckIcon size={15} weight="bold" aria-hidden="true" />
                   <span>{busy ? 'Saving…' : 'Accept practice and review material'}</span>
                   <kbd className="kbd-hint kbd-on-accent" aria-hidden="true">{isMac() ? '⌘↵' : 'Ctrl+↵'}</kbd>
@@ -351,6 +351,9 @@ function DraftReviewDrawer({
                   Discard
                 </button>
               </div>
+              {!reviewed && !busy && (
+                <p id="accept-reason" className="field-hint" style={{ margin: 0 }}>Tick the review box to accept.</p>
+              )}
             </div>
           </form>
         )}

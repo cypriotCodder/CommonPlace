@@ -3,6 +3,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { BookOpenIcon, BooksIcon, MagnifyingGlassIcon, SparkleIcon, ArrowRightIcon } from '@phosphor-icons/react';
 import { AppearanceControl } from './AppearanceControl';
+import { HelpControl } from './HowItWorks';
 import { BookReaderView } from './BookReaderView';
 import { QuickSwitcher } from './QuickSwitcher';
 import { clothClass } from './book-api';
@@ -143,7 +144,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
 
         <div className="sidebar-foot">
-          Local &amp; private · Stored in SQLite
+          Private · saved only on this computer
         </div>
       </aside>
 
@@ -165,6 +166,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span className="topbar-jump-label">Jump</span>
               <kbd className="kbd-hint topbar-jump-kbd" aria-hidden="true">⌘K</kbd>
             </button>
+            <HelpControl />
             <AppearanceControl />
           </div>
         </header>
