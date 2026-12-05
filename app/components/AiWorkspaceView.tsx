@@ -515,6 +515,7 @@ export function AiWorkspaceView() {
   const [showDetails, setShowDetails] = useState(false);
 
   const [stage1Consent, setStage1Consent] = useState(false);
+  const [reanalyseOpen, setReanalyseOpen] = useState(false);
   const [stage2Consent, setStage2Consent] = useState(false);
   const [confirmRecommend, setConfirmRecommend] = useState(false);
   const [recommending, setRecommending] = useState(false);
@@ -604,6 +605,7 @@ export function AiWorkspaceView() {
     setPreview(null);
     setRuns([]);
     setStage1Consent(false);
+    setReanalyseOpen(false);
     setStage2Consent(false);
     setConfirmRecommend(false);
     setRecommendation(null);
@@ -645,6 +647,7 @@ export function AiWorkspaceView() {
       setRecommendation(result);
       setPresetId(result.preset);
       setStage1Consent(false);
+      setReanalyseOpen(false);
       setStage2Consent(false);
       setConfirmRecommend(false);
     } catch (err) {
@@ -691,6 +694,7 @@ export function AiWorkspaceView() {
         }));
       }
       setStage1Consent(false);
+      setReanalyseOpen(false);
       setStage2Consent(false);
       setManualTab(null);
       await refreshBookAi(bookId);
@@ -797,6 +801,8 @@ export function AiWorkspaceView() {
     ? activeProvider?.presets.find(item => item.id === recommendation.preset)?.label ?? recommendation.preset
     : '';
 
+  const reviewFirst = pendingDraftsCount > 0 && !running && !canContinueSingle;
+
   // Decide which single clear Next Action mode sits at the top
   const topActionMode: 'scan' | 'running' | 'paused' | 'generate' | 'review' | 'single' = !showTieredControls
     ? 'single'
@@ -871,6 +877,7 @@ export function AiWorkspaceView() {
                   onChange={event => {
                     setProviderId(event.target.value as AiProviderId);
                     setStage1Consent(false);
+                    setReanalyseOpen(false);
                     setStage2Consent(false);
                     setConfirmRecommend(false);
                     setRecommendation(null);
@@ -892,6 +899,7 @@ export function AiWorkspaceView() {
                   onChange={event => {
                     setPresetId(event.target.value as AiPresetId);
                     setStage1Consent(false);
+                    setReanalyseOpen(false);
                   }}
                 >
                   {activeProvider.presets.map(item => (
@@ -928,6 +936,7 @@ export function AiWorkspaceView() {
                         setSelectedRun(event.target.value);
                         setPage(null);
                         setStage1Consent(false);
+                        setReanalyseOpen(false);
                         setStage2Consent(false);
                         setManualTab(null);
                         loadPage(event.target.value).catch(err => setError(errorMessage(err)));
@@ -1293,6 +1302,7 @@ export function AiWorkspaceView() {
                   <progress className="progress-native" max={page.run.totalChunks || 1} value={page.run.nextChunk} aria-label="Book analysis progress" />
                 )}
 
+                {reviewFirst && !reanalyseOpen ? null : (
                 <label className="checkbox-row" htmlFor="ai-stage1-consent">
                   <input
                     id="ai-stage1-consent"
@@ -1307,6 +1317,7 @@ export function AiWorkspaceView() {
                       : `Send this step’s book text and attribution to ${activeLabel}. Provider charges may apply.`}
                   </span>
                 </label>
+                )}
 
                 <div className="actions">
                   {pendingDraftsCount > 0 && !running && (
@@ -1333,15 +1344,27 @@ export function AiWorkspaceView() {
                       <span>{busy ? 'Working…' : 'Continue analysis'}</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className={canContinueSingle || pendingDraftsCount > 0 ? 'btn-ghost run-start-over' : 'btn'}
-                    disabled={!stage1Consent || busy || running || recommending}
-                    onClick={() => runAction('start')}
-                  >
-                    {!canContinueSingle && pendingDraftsCount === 0 && <PlayIcon size={15} weight="fill" aria-hidden="true" />}
-                    <span>{busy && !canContinueSingle ? 'Working…' : canContinueSingle ? 'Start over from the beginning' : 'Start new book analysis'}</span>
-                  </button>
+                  {reviewFirst && !reanalyseOpen ? (
+                    // Drafts are waiting: re-running a paid analysis stays one deliberate step away.
+                    <button
+                      type="button"
+                      className="btn-ghost run-start-over"
+                      aria-expanded={false}
+                      onClick={() => setReanalyseOpen(true)}
+                    >
+                      Analyse again…
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className={canContinueSingle ? 'btn-ghost run-start-over' : reviewFirst ? 'btn btn-secondary' : 'btn'}
+                      disabled={!stage1Consent || busy || running || recommending}
+                      onClick={() => runAction('start')}
+                    >
+                      {!canContinueSingle && <PlayIcon size={15} weight="fill" aria-hidden="true" />}
+                      <span>{busy && !canContinueSingle ? 'Working…' : canContinueSingle ? 'Start over from the beginning' : 'Start new book analysis'}</span>
+                    </button>
+                  )}
                   {running && (
                     <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => runAction('pause')}>
                       <PauseIcon size={15} aria-hidden="true" />

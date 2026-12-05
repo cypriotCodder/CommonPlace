@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ArrowRightIcon, CheckIcon } from '@phosphor-icons/react';
 import type { ReviewOutcome } from '../../lib/study-types';
 import { useStudy } from './StudyProvider';
+import { describeOtherDue } from './due-copy';
 
 export function StudyReview() {
   const {
@@ -226,7 +227,14 @@ export function StudyReview() {
           <div className="flash-footer">
             <span className="field-hint" style={{ margin: 0 }}>
               {scopedDueCards.length} {scopedDueCards.length === 1 ? 'card' : 'cards'} ready
-              {otherDueCount > 0 ? ` · ${otherDueCount} more outside this selection` : ''} · “Confident” brings a card back in one day. Confidence is self-reported, not mastery.
+              {otherDueCount > 0 ? ` · ${describeOtherDue(otherDueCount, hiddenStarterDue)}` : ''}
+              {hiddenStarterDue > 0 && (
+                <>
+                  {' '}
+                  <button type="button" className="btn-ghost undo-btn" onClick={toggleStarter}>Include it</button>
+                </>
+              )}
+              {' '}· “Confident” brings a card back in one day. Confidence is self-reported, not mastery.
             </span>
             {revealed ? (
               <div className="actions">

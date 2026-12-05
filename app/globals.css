@@ -1574,6 +1574,7 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
   padding: 0;
   margin: 0;
   display: grid;
+  align-content: start;
   gap: 8px;
   font-size: 13px;
 }
@@ -1803,13 +1804,37 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
   min-width: 0;
 }
 
-.study-scope-strip {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 10px;
-  padding: 2px 0 6px;
+.scope-menu {
+  position: relative;
 }
+
+.scope-trigger-label {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scope-popover {
+  width: min(380px, calc(100vw - 32px));
+}
+
+/* On narrow screens the trigger sits at the left edge, so the panel opens rightward. */
+@media (max-width: 720px) {
+  .scope-popover {
+    left: 0;
+    right: auto;
+  }
+}
+
+.scope-popover-starter {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
 
 .study-scope-chips {
   display: flex;
@@ -1820,12 +1845,6 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
   min-width: 0;
 }
 
-.study-scope-starter {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-}
 
 .scope-chip {
   border: 1px solid var(--border-strong);
@@ -3503,6 +3522,14 @@ dialog.quick-switcher-dialog::backdrop {
   }
 }
 
+/* Touch-only devices: keyboard shortcut hints describe keys the reader does not have. */
+@media (hover: none) and (pointer: coarse) {
+  .btn .kbd-hint,
+  .quick-switcher-foot {
+    display: none;
+  }
+}
+
 /* Commonplace quotation: a hanging opening mark instead of a side stripe */
 .quote-block::before {
   content: "\201C";
@@ -3738,7 +3765,6 @@ dialog.quick-switcher-dialog::backdrop {
   .segmented-tab svg { display: none; }
   .nav-item svg { display: none; }
   .nav-item { padding: 8px 10px; }
-  .study-scope-starter { margin-left: 0; }
   .scope-chip-title { max-width: 180px; }
   .reader-topbar {
     grid-template-columns: auto minmax(0, 1fr);

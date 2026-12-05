@@ -12,6 +12,7 @@ import {
 import type { BookUnitSummary } from '../../lib/book-types';
 import { bookApi } from './book-api';
 import { useStudy } from './StudyProvider';
+import { describeOtherDue } from './due-copy';
 
 interface SwitcherItem {
   id: string;
@@ -30,6 +31,7 @@ export function QuickSwitcher() {
     readerBookId,
     dueCards,
     scopedDueCards,
+    includeStarter,
     navigate,
     openBookReader,
     openBookInStudy,
@@ -206,7 +208,13 @@ export function QuickSwitcher() {
         id: 'dest:study-review',
         group: 'Destinations',
         label: 'Study · Review Queue',
-        meta: `${scopedDueCards.length} due here · ${dueCards.length} total`,
+        meta: [
+          `${scopedDueCards.length} due`,
+          describeOtherDue(
+            dueCards.length - scopedDueCards.length,
+            includeStarter ? 0 : dueCards.filter(card => card.kind === 'curated').length,
+          ),
+        ].filter(Boolean).join(' · '),
         keywords: 'study review queue flashcards spaced repetition',
         icon: 'book',
         run: () => navigate('study', 'review'),
@@ -235,12 +243,13 @@ export function QuickSwitcher() {
   }, [
     chapterBook,
     chapterUnits,
-    dueCards.length,
+    dueCards,
     navigate,
     openBookInStudy,
     openBookInWorkspace,
     openBookReader,
     scopedDueCards.length,
+    includeStarter,
     studyBooks,
   ]);
 

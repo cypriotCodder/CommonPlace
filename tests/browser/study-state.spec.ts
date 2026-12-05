@@ -674,6 +674,11 @@ test('Study tab scopes to 1, 2, or all books across digest, chapter reader, per-
   await open(page);
 
   // When books exist, Study defaults to All books and tucks Database indexing starter away
+  // Scope lives behind one summary trigger instead of a row of chips.
+  const scopeTrigger = page.getByRole('button', { name: /^Studying:/ });
+  await expect(scopeTrigger).toHaveText(/All books \(3\)/);
+  await scopeTrigger.click();
+  await expect(scopeTrigger).toHaveAttribute('aria-expanded', 'true');
   const scopeGroup = page.getByRole('group', { name: 'Choose books to study' });
   await expect(scopeGroup.getByRole('button', { name: 'All books (3)' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: /Starter: Database indexing/ })).toHaveAttribute('aria-pressed', 'false');
@@ -683,6 +688,10 @@ test('Study tab scopes to 1, 2, or all books across digest, chapter reader, per-
   // Select 1 book (Philosophy of Software Design): Digest, Reader, per-book Notes, Practice, and Review scope to it
   const readingPanel = page.getByRole('tabpanel', { name: 'Reading & Notes' });
   await scopeGroup.getByRole('button', { name: /Philosophy of Software Design/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(scopeGroup).toHaveCount(0);
+  await expect(scopeTrigger).toBeFocused();
+  await expect(scopeTrigger).toHaveText(/Philosophy of Software Design/);
   await expect(readingPanel.getByRole('heading', { name: 'Philosophy of Software Design', level: 2 })).toBeVisible();
   await expect(readingPanel.getByRole('heading', { name: 'Deep modules' })).toBeVisible();
   await expect(readingPanel.getByText('Verification loops')).toHaveCount(0);
@@ -791,6 +800,7 @@ test('Study tab scopes to 1, 2, or all books across digest, chapter reader, per-
   await navigate(page, 'Study');
 
   // Toggle a second book (Vibe Coding) ON -> now studying 2 of 3 books together
+  await scopeTrigger.click();
   await scopeGroup.getByRole('button', { name: /Vibe Coding/ }).click();
   await expect(page.getByRole('tab', { name: 'Review Queue (2)' })).toBeVisible();
   await openStudyTab(page, 'Practice');
@@ -799,7 +809,10 @@ test('Study tab scopes to 1, 2, or all books across digest, chapter reader, per-
   await expect(practicePanel.getByRole('heading', { name: 'Verification loops' })).toBeVisible();
 
   // Toggle Starter: Database indexing ON -> starter cards & curated scenario appear
+  await scopeTrigger.click();
   await page.getByRole('button', { name: /Starter: Database indexing/ }).click();
+  await expect(scopeTrigger).toHaveText(/2 books \+ starter/);
+  await page.keyboard.press('Escape');
   await expect(practicePanel.getByRole('heading', { name: 'Which query is the strongest candidate?' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Review Queue (5)' })).toBeVisible();
 

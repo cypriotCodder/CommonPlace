@@ -216,8 +216,11 @@ test('AI Workspace drafts require review and accepted material enters Study Prac
   await workspace.getByRole('button', { name: 'Start new book analysis' }).click();
   // A finished run with drafts waiting leads with review, not a paid re-run.
   await expect(workspace.getByRole('heading', { name: '1 draft ready to review' })).toBeVisible();
+  // Re-analysis (paid) is one deliberate step away and its consent appears only then, naming the service, not a URL.
+  await expect(workspace.getByRole('checkbox', { name: /Send this step/ })).toHaveCount(0);
+  await workspace.getByRole('button', { name: 'Analyse again…' }).click();
   await expect(workspace.getByRole('checkbox', { name: /Send this step/ })).not.toHaveAccessibleName(/https?:\/\//);
-  await expect(workspace.getByRole('button', { name: 'Start new book analysis' })).not.toHaveClass(/(^|\s)btn(\s|$)/);
+  await expect(workspace.getByRole('button', { name: 'Start new book analysis' })).toBeDisabled();
   await workspace.getByRole('button', { name: 'Review next draft' }).click();
   const reviewDrawer = page.getByRole('dialog', { name: /^Review draft:/ });
   await expect(reviewDrawer.getByText('An index helps locate matching rows.', { exact: true })).toBeVisible();
