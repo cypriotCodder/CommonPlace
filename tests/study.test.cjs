@@ -178,6 +178,7 @@ test('study data, book imports, exact passages, backup/restore and deletion pers
     const acceptedGuide = await guideFor();
     assert.equal(acceptedGuide.length, 1, 'an accepted draft marks the Reader');
     assert.equal(acceptedGuide[0].accepted, true);
+    assert.equal(acceptedGuide[0].priority, 'accepted', 'an unranked practice draft is not given an invented AI tier');
     res = await send(`/api/materials/${materialId}/attempts`, 'POST', { choice: 'a' }); assert.equal(res.status, 200); assert.equal((await res.json()).correct, true);
     assert.equal(await client.practiceAttempt.count({ where: { challengeId: `book-practice:${materialId}` } }), 1);
     state = await (await fetch(`${origin}/api/study`)).json();

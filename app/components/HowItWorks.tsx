@@ -87,7 +87,7 @@ export function HelpControl() {
             <dt>Parts read</dt>
             <dd>The AI reads a book a few pages at a time (in parts). “3 of 8 parts read” means it has read that much of the book so far.</dd>
             <dt>Starter lesson</dt>
-            <dd>A short built-in lesson on database indexing for trying Practice and Review. Turn it on or off from the Study book menu.</dd>
+            <dd>A short built-in lesson on database indexing for trying Practice and Review. Turn it on or off from the book menu at the top of Study (it reads “All books” or “Studying: …”).</dd>
             <dt>Confident</dt>
             <dd>Your own rating after recalling a card. It schedules the next review; it is not a test score.</dd>
           </dl>

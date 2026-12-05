@@ -223,7 +223,7 @@ export function QuickSwitcher() {
         id: 'dest:library',
         group: 'Destinations',
         label: 'Library',
-        meta: `${studyBooks.length} ready ${studyBooks.length === 1 ? 'book' : 'books'}`,
+        meta: `${studyBooks.length} ${studyBooks.length === 1 ? 'book' : 'books'}`,
         keywords: 'library shelf import books search passages',
         icon: 'library',
         run: () => navigate('library'),

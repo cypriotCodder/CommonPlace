@@ -28,7 +28,9 @@ export interface LibraryBook {
 }
 export interface BookUnitSummary { id: string; ordinal: number; location: string; readAt?: string | null }
 export interface SourceUnit { id: string; bookId: string; location: string; text: string; readAt?: string | null }
-export type BookGuidePriority = 'essential' | 'useful' | 'optional' | 'saved';
+/** AI tiers (essential/useful/optional), plus two learner-owned kinds with no AI ranking:
+ * `accepted` (a practice-directly draft the learner accepted) and `saved` (a passage they clipped). */
+export type BookGuidePriority = 'essential' | 'useful' | 'optional' | 'accepted' | 'saved';
 export interface BookGuideItem {
   id: string;
   source: 'discovery' | 'suggestion' | 'passage';

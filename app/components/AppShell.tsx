@@ -98,7 +98,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="desk-card">
               <div className="desk-card-head">
                 <strong>Study a book</strong>
-                <span>{studyBooks.length} ready</span>
+                <span>{studyBooks.length} {studyBooks.length === 1 ? 'book' : 'books'}</span>
               </div>
               <div className="desk-book-list">
                 {studyBooks.slice(0, 4).map(book => {
@@ -158,7 +158,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button
               type="button"
               className="topbar-jump-btn"
-              aria-label="Open quick switcher"
+              aria-label="Jump to a book or section"
               title="Quick switcher (Cmd/Ctrl+K)"
               onClick={() => window.dispatchEvent(new Event('commonplace:open-quick-switcher'))}
             >

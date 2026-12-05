@@ -38,6 +38,7 @@ const priorityLabels: Record<BookGuidePriority, string> = {
   essential: 'Essential',
   useful: 'Useful',
   optional: 'Optional',
+  accepted: 'Accepted',
   saved: 'Saved',
 };
 
@@ -731,7 +732,7 @@ export function BookReaderView() {
           <button
             type="button"
             className="reader-bar-btn"
-            aria-label="Open quick switcher"
+            aria-label="Jump to a book or section"
             title="Quick switcher (Cmd/Ctrl+K)"
             onClick={() => window.dispatchEvent(new Event('commonplace:open-quick-switcher'))}
           >
@@ -813,7 +814,7 @@ export function BookReaderView() {
                         <li className="chapter-guide-item" key={item.id}>
                           <div className="chapter-guide-item-head">
                             <span className={`guide-badge badge-${item.priority}`}>{priorityLabels[item.priority]}</span>
-                            {item.accepted && <span className="pill-tag">Accepted in Study</span>}
+                            {item.accepted && item.priority !== 'accepted' && <span className="pill-tag">Accepted in Study</span>}
                           </div>
                           <strong className="chapter-guide-item-title">{item.title}</strong>
                           <p className="chapter-guide-item-reason">{item.reason}</p>
@@ -1254,6 +1255,9 @@ export function BookReaderView() {
                           )}
                           {summary.essential === 0 && summary.useful === 0 && summary.optional > 0 && (
                             <span className="toc-badge badge-optional">{summary.optional} optional</span>
+                          )}
+                          {summary.accepted > 0 && (
+                            <span className="toc-badge badge-accepted">{summary.accepted} accepted</span>
                           )}
                           {summary.saved > 0 && (
                             <span className="toc-badge badge-saved">{summary.saved} saved</span>

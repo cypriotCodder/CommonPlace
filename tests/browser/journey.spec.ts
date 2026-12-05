@@ -176,7 +176,7 @@ test('all views and Apple Books themes (Light, Sepia, Dark) pass WCAG AA and sta
   });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
-  await expect(page.getByRole('link', { name: 'Skip to study content' })).toBeAttached();
+  await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeAttached();
 
   const aaButton = page.getByRole('button', { name: 'Reading appearance and text size' });
   for (const theme of ['Light', 'Sepia', 'Dark'] as const) {
@@ -249,7 +249,7 @@ test('AI Workspace drafts require review and accepted material enters Study Prac
   // Keyboard path: the toggle stays mounted, so focus stays on it after opening (Safari does not focus on click).
   await reanalyse.focus();
   await page.keyboard.press('Enter');
-  const cancelReanalyse = workspace.getByRole('button', { name: 'Cancel analysing again' });
+  const cancelReanalyse = workspace.getByRole('button', { name: 'Keep this analysis' });
   await expect(cancelReanalyse).toHaveAttribute('aria-expanded', 'true');
   await expect(cancelReanalyse).toBeFocused();
   const rerunConsent = workspace.getByRole('checkbox', { name: /^Send the whole book/ });

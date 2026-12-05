@@ -5,9 +5,10 @@ import { apiError, InputError, privateJson, requireLocal } from '../../../../../
 
 const priorityOrder: Record<BookGuidePriority, number> = {
   essential: 0,
-  useful: 1,
-  optional: 2,
-  saved: 3,
+  accepted: 1,
+  useful: 2,
+  optional: 3,
+  saved: 4,
 };
 
 function normalizePriority(value: string): BookGuidePriority {
@@ -88,7 +89,8 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
             quote: item.quote,
             title: item.title,
             reason: item.reason,
-            priority: 'useful',
+            // The run never ranked these: show them as accepted, not as an invented AI tier.
+            priority: 'accepted',
             rank: index + 1,
             selected: true,
             accepted: item.status === 'accepted' && !!item.materialId,

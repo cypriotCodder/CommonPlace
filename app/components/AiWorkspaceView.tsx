@@ -1392,7 +1392,7 @@ export function AiWorkspaceView() {
                             aria-controls="ai-reanalyse-panel"
                             onClick={() => setReanalyseOpen(value => !value)}
                           >
-                            {reanalyseOpen ? 'Cancel analysing again' : 'Analyse again…'}
+                            {reanalyseOpen ? 'Keep this analysis' : 'Analyse again…'}
                           </button>
                         </div>
                         {reanalyseOpen && (

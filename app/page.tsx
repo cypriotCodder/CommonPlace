@@ -7,7 +7,7 @@ import { StudyView } from './components/StudyView';
 export default function Page() {
   return (
     <>
-      <a className="skip-link" href="#main-content">Skip to study content</a>
+      <a className="skip-link" href="#main-content">Skip to main content</a>
       <StudyProvider>
         <AppShell>
           <LibraryView />
