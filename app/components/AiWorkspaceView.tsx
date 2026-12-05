@@ -26,7 +26,9 @@ import type {
 } from '../../lib/ai/types';
 import type { LibraryBook, SourceUnit } from '../../lib/book-types';
 import { bookApi, errorMessage, jsonOptions } from './book-api';
+import { PriorityGlossary } from './PriorityGlossary';
 import { useStudy } from './StudyProvider';
+import { handleTabListKeyDown } from './tabs';
 
 const complexityLabels: Record<AiPresetRecommendation['complexity'], string> = {
   introductory: 'Introductory / light text',
@@ -41,6 +43,14 @@ const priorityLabels: Record<DiscoveryPriority, string> = {
 };
 
 type IdeaFilter = 'all' | 'essential' | 'useful' | 'optional' | 'selected';
+const workspaceTabs = ['ideas', 'drafts'] as const;
+const runStatusLabels: Record<string, string> = {
+  running: 'running',
+  paused: 'paused',
+  completed: 'finished',
+  failed: 'stopped with an error',
+};
+const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 type IdeaGrouping = 'priority' | 'chapter';
 type DraftFilter = 'all' | 'draft' | 'accepted' | 'rejected';
 
@@ -125,11 +135,11 @@ function DraftReviewDrawer({
     }
   }
 
-  async function reject() {
+  async function setDiscarded(discard: boolean) {
     setBusy(true);
     setError('');
     try {
-      await bookApi(`/api/ai/suggestions/${draft.id}`, { method: 'DELETE' });
+      await bookApi(`/api/ai/suggestions/${draft.id}`, jsonOptions('POST', { action: discard ? 'reject' : 'restore' }));
       await onDone();
     } catch (err) {
       setError(errorMessage(err));
@@ -137,6 +147,20 @@ function DraftReviewDrawer({
       setBusy(false);
     }
   }
+
+  const formRef = useRef<HTMLFormElement>(null);
+  // ⌘/Ctrl+Enter accepts once the review box is ticked.
+  useEffect(() => {
+    if (draft.status !== 'draft') return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+      if (!reviewed || busy) return;
+      event.preventDefault();
+      formRef.current?.requestSubmit();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [busy, draft.status, reviewed]);
 
   const statusLabel = draft.status === 'accepted' ? 'Accepted' : draft.status === 'rejected' ? 'Discarded' : 'Needs review';
 
@@ -204,22 +228,27 @@ function DraftReviewDrawer({
           <div className="calm-note" style={{ display: 'grid', gap: 10 }}>
             <p style={{ margin: 0 }}><strong>Accepted into Study.</strong> Available in Practice and the Review queue.</p>
             <div className="actions">
-              <button type="button" className="btn" onClick={onOpenStudy}>
-                Open in Study <ArrowRightIcon size={14} aria-hidden="true" />
-              </button>
               {onNext && (
-                <button type="button" className="btn btn-secondary" onClick={onNext}>
+                <button type="button" className="btn" onClick={onNext}>
                   Next draft <ArrowRightIcon size={14} aria-hidden="true" />
                 </button>
               )}
+              <button type="button" className={onNext ? 'btn btn-secondary' : 'btn'} onClick={onOpenStudy}>
+                Practice it now <ArrowRightIcon size={14} aria-hidden="true" />
+              </button>
             </div>
           </div>
         ) : draft.status === 'rejected' ? (
-          <div className="calm-note">
-            <p style={{ margin: 0 }}>Discarded. This draft will not enter Study.</p>
+          <div className="calm-note" role="status">
+            <div className="actions" style={{ justifyContent: 'space-between' }}>
+              <p style={{ margin: 0 }}>Discarded. This draft won’t enter Study.</p>
+              <button type="button" className="btn-ghost undo-btn" disabled={busy} onClick={() => void setDiscarded(false)}>
+                {busy ? 'Restoring…' : 'Undo'}
+              </button>
+            </div>
           </div>
         ) : (
-          <form onSubmit={approve} style={{ display: 'grid', gap: 16 }}>
+          <form ref={formRef} onSubmit={approve} className="ai-drawer-form">
             {!editing ? (
               <>
                 <section className="ai-drawer-section">
@@ -313,11 +342,12 @@ function DraftReviewDrawer({
                 <span>I reviewed this material against the source passage.</span>
               </label>
               <div className="actions">
-                <button type="submit" className="btn" disabled={busy || !reviewed}>
+                <button type="submit" className="btn" disabled={busy || !reviewed} aria-keyshortcuts="Meta+Enter Control+Enter">
                   <CheckIcon size={15} weight="bold" aria-hidden="true" />
                   <span>{busy ? 'Saving…' : 'Accept practice and review material'}</span>
+                  <kbd className="kbd-hint kbd-on-accent" aria-hidden="true">{isMac() ? '⌘↵' : 'Ctrl+↵'}</kbd>
                 </button>
-                <button type="button" className="btn btn-secondary" disabled={busy} onClick={reject}>
+                <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void setDiscarded(true)}>
                   Discard
                 </button>
               </div>
@@ -438,7 +468,7 @@ function IdeaDetailDrawer({
           {discovery.status === 'generated' ? (
             <div className="actions">
               <span className="pill-tag accent">
-                {discovery.suggestion?.status === 'accepted' ? 'Accepted in Study' : 'Study draft ready'}
+                {discovery.suggestion?.status === 'accepted' ? 'Accepted in Study' : 'Practice draft ready'}
               </span>
               {onOpenDraft && (
                 <button type="button" className="btn" onClick={onOpenDraft}>
@@ -454,7 +484,7 @@ function IdeaDetailDrawer({
                 disabled={disabled}
                 onChange={event => onToggle(event.target.checked)}
               />
-              <span>Include this idea when generating practice &amp; recall drafts</span>
+              <span>Include this idea when making practice</span>
             </label>
           )}
         </div>
@@ -510,11 +540,12 @@ export function AiWorkspaceView() {
   const viewingTieredRun = page ? page.run.mode === 'tiered' : isTieredProvider;
   const showTieredControls = isTieredProvider && (!page || page.run.mode === 'tiered');
 
+  const withModel = (label: string, model: string | null | undefined) => (model ? `${label} (${model})` : label);
   const activeLabel = activeProvider
-    ? (activePreset ? `${activeProvider.label} (${activePreset.model})` : `${activeProvider.label} (${activeProvider.model})`)
+    ? withModel(activeProvider.label, activePreset?.model ?? activeProvider.model)
     : (config?.provider ?? 'configured provider');
   const fastLabel = activeProvider
-    ? `${activeProvider.label} (${activeProvider.classifierModel ?? activeProvider.model})`
+    ? withModel(activeProvider.label, activeProvider.classifierModel ?? activeProvider.model)
     : activeLabel;
 
   useEffect(() => {
@@ -781,12 +812,20 @@ export function AiWorkspaceView() {
               ? 'review'
               : 'generate';
 
+  // Plain-language size of the next idea-finding step, for the consent line.
+  const partsPerStep = preview?.tiered?.discoveryChunksPerStep ?? 0;
+  const remainingParts = topActionMode === 'paused' && page
+    ? Math.max(0, page.run.totalChunks - page.run.nextChunk)
+    : (preview?.totalChunks ?? 0);
+  const nextStepParts = partsPerStep > 0 && remainingParts > 0 ? Math.min(partsPerStep, remainingParts) : partsPerStep || remainingParts;
+  const discoveryStepParts = nextStepParts > 0 ? `${nextStepParts} ${nextStepParts === 1 ? 'part' : 'parts'}` : 'part';
+
   return (
     <section className={view === 'workspace' ? '' : 'is-hidden'} data-view="workspace" aria-labelledby="workspace-title">
       <div className="view-header" style={{ marginBottom: 18 }}>
         <div>
           <h1 id="workspace-title" tabIndex={-1}>AI Workspace</h1>
-          <p>Scan a book for key ideas, pick the ones you want, and review study drafts.</p>
+          <p>Find a book’s key ideas, pick the ones worth learning, and review the practice made from them.</p>
         </div>
         {book && (
           <button type="button" className="btn btn-secondary" onClick={() => openBookReader(book.id)}>
@@ -896,7 +935,7 @@ export function AiWorkspaceView() {
                     >
                       {runs.map(run => (
                         <option key={run.id} value={run.id}>
-                          {new Date(run.createdAt).toLocaleString()} · {run.mode === 'tiered' ? '2-stage' : '1-stage'} · {run.status}
+                          {new Date(run.createdAt).toLocaleString()} · {run.mode === 'tiered' ? 'Ideas, then practice' : 'Practice directly'} · {runStatusLabels[run.status] ?? run.status}
                         </option>
                       ))}
                     </select>
@@ -905,7 +944,7 @@ export function AiWorkspaceView() {
               </div>
               {preview?.tiered && showTieredControls && (
                 <p className="field-hint" style={{ margin: 0 }}>
-                  Technical estimate: {preview.totalChunks} chunks (~{preview.tiered.discoveryCallsTotal} fast calls with {fastLabel}; up to {preview.tiered.discoveryChunksPerStep} chunks/step). Stage 2 sends up to {ideasPerStep} ideas/step ({ideasPerCall} per call).
+                  This book splits into {preview.totalChunks} parts. Finding ideas takes about {preview.tiered.discoveryCallsTotal} quick requests to {fastLabel}, up to {preview.tiered.discoveryChunksPerStep} parts per step. Making practice sends up to {ideasPerStep} ideas per step, {ideasPerCall} per request.
                 </p>
               )}
               {page && page.run.skipped > 0 && (
@@ -913,8 +952,13 @@ export function AiWorkspaceView() {
                   {page.run.skipped} {page.run.skipped === 1 ? 'item was' : 'items were'} skipped because the quote was not an exact match in the book text.
                 </p>
               )}
+              {activeProvider && (
+                <p className="field-hint" style={{ margin: 0 }}>
+                  Book text for {activeProvider.id === 'n8n' ? 'your n8n workflow' : activeProvider.label} is sent to <code>{activeProvider.destination}</code>.
+                </p>
+              )}
               <p className="field-hint" style={{ margin: 0 }}>
-                Freshness checks are off. Every quote is re-verified verbatim against SQLite before showing here, and drafts only enter Study after you accept them.
+                Every quote is checked word for word against your local copy of the book before it appears here, and nothing enters Study until you accept it. Time-sensitive facts are not checked against the web.
               </p>
               {showTieredControls && hasDiscoveries && !running && (
                 <div>
@@ -924,7 +968,7 @@ export function AiWorkspaceView() {
                     style={{ padding: 0 }}
                     onClick={() => { setShowRescan(true); setShowDetails(false); }}
                   >
-                    Start a fresh book scan…
+                    Find ideas again from the start…
                   </button>
                 </div>
               )}
@@ -952,12 +996,12 @@ export function AiWorkspaceView() {
                 <div className="actions" style={{ justifyContent: 'space-between' }}>
                   <div>
                     <h2 className="ai-next-title">
-                      {page.run.stage === 'generating' ? 'Generating study drafts…' : 'Scanning this book for key ideas…'}
+                      {page.run.stage === 'generating' ? 'Making practice drafts…' : 'Finding key ideas in this book…'}
                     </h2>
                     <p className="field-hint" style={{ margin: '4px 0 0' }}>
                       {page.run.stage === 'generating'
                         ? `${page.run.generated} of ${page.run.targetCount || selectedDiscoveriesCount} drafts ready`
-                        : `${page.run.nextChunk} of ${page.run.totalChunks} parts scanned · ${discoveries.length} ideas found so far`}
+                        : `${page.run.nextChunk} of ${page.run.totalChunks} parts checked · ${discoveries.length} ideas found so far`}
                     </p>
                   </div>
                   <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => runAction('pause')}>
@@ -969,7 +1013,7 @@ export function AiWorkspaceView() {
                   className="progress-native"
                   max={page.run.stage === 'generating' ? (page.run.targetCount || 1) : (page.run.totalChunks || 1)}
                   value={page.run.stage === 'generating' ? page.run.generated : page.run.nextChunk}
-                  aria-label={page.run.stage === 'generating' ? 'Stage 2 generation progress' : 'Stage 1 discovery progress'}
+                  aria-label={page.run.stage === 'generating' ? 'Practice drafting progress' : 'Idea finding progress'}
                 />
               </div>
             )}
@@ -979,10 +1023,10 @@ export function AiWorkspaceView() {
                 <div className="actions" style={{ justifyContent: 'space-between' }}>
                   <div>
                     <h2 className="ai-next-title">
-                      {hasDiscoveries ? 'Start a fresh book scan' : 'Scan this book to find its key ideas'}
+                      {hasDiscoveries ? 'Find ideas again from the start' : 'Find the key ideas in this book'}
                     </h2>
                     <p className="field-hint" style={{ margin: '4px 0 0' }}>
-                      Uses {fastLabel} to find and rank the most important passages. You choose which ideas to turn into study material.
+                      {fastLabel} reads the book in parts and ranks its most important passages. You then choose which ideas to turn into practice.
                     </p>
                   </div>
                   {showRescan && hasDiscoveries && (
@@ -999,7 +1043,7 @@ export function AiWorkspaceView() {
                     disabled={busy || running || recommending}
                   />
                   <span>
-                    Send this Stage 1 discovery step’s book text and attribution to {fastLabel} ({activeProvider.destination}). Provider charges may apply.
+                    Send the next {discoveryStepParts} of the book’s text and its title and author to {fastLabel}. Provider charges may apply.
                   </span>
                 </label>
 
@@ -1011,7 +1055,7 @@ export function AiWorkspaceView() {
                     onClick={() => runAction('start')}
                   >
                     <PlayIcon size={15} weight="fill" aria-hidden="true" />
-                    <span>{busy ? 'Working…' : 'Start Stage 1 discovery'}</span>
+                    <span>{busy ? 'Working…' : 'Find key ideas'}</span>
                   </button>
                 </div>
               </div>
@@ -1022,20 +1066,20 @@ export function AiWorkspaceView() {
                 <div className="actions" style={{ justifyContent: 'space-between' }}>
                   <div>
                     <h2 className="ai-next-title">
-                      Scan paused · {page.run.nextChunk} of {page.run.totalChunks} parts checked
+                      Paused · {page.run.nextChunk} of {page.run.totalChunks} parts checked
                     </h2>
                     <p className="field-hint" style={{ margin: '4px 0 0' }}>
-                      {discoveries.length} ideas found so far. Finish the scan for full-book ranking, or generate drafts from what you have.
+                      {discoveries.length} ideas found so far. Finish the book for a full ranking, or make practice from what you have.
                     </p>
                   </div>
                   {pendingSelectedCount > 0 && (
                     <button type="button" className="btn-ghost" onClick={() => setShowGenerateWhenPaused(true)}>
-                      Generate drafts now ({pendingSelectedCount}) →
+                      Make practice now ({pendingSelectedCount}) →
                     </button>
                   )}
                 </div>
 
-                <progress className="progress-native" max={page.run.totalChunks || 1} value={page.run.nextChunk} aria-label="Stage 1 discovery progress" />
+                <progress className="progress-native" max={page.run.totalChunks || 1} value={page.run.nextChunk} aria-label="Idea finding progress" />
 
                 <label className="checkbox-row" htmlFor="ai-stage1-consent">
                   <input
@@ -1046,7 +1090,7 @@ export function AiWorkspaceView() {
                     disabled={busy || running || recommending}
                   />
                   <span>
-                    Send this Stage 1 discovery step’s book text and attribution to {fastLabel} ({activeProvider.destination}). Provider charges may apply.
+                    Send the next {discoveryStepParts} of the book’s text and its title and author to {fastLabel}. Provider charges may apply.
                   </span>
                 </label>
 
@@ -1058,15 +1102,15 @@ export function AiWorkspaceView() {
                     onClick={() => runAction('continue')}
                   >
                     <PlayIcon size={15} weight="fill" aria-hidden="true" />
-                    <span>{busy ? 'Working…' : 'Continue Stage 1 discovery'}</span>
+                    <span>{busy ? 'Working…' : 'Continue finding ideas'}</span>
                   </button>
                   <button
                     type="button"
-                    className="btn btn-secondary"
+                    className="btn-ghost run-start-over"
                     disabled={!stage1Consent || busy || recommending}
                     onClick={() => runAction('start')}
                   >
-                    Start fresh discovery
+                    Start over from the beginning
                   </button>
                 </div>
               </div>
@@ -1078,16 +1122,16 @@ export function AiWorkspaceView() {
                   <div>
                     <h2 className="ai-next-title">
                       {pendingSelectedCount > 0
-                        ? `Generate practice & recall drafts (${pendingSelectedCount} selected)`
-                        : 'Select ideas below to generate study drafts'}
+                        ? `Make practice from ${pendingSelectedCount} selected ${pendingSelectedCount === 1 ? 'idea' : 'ideas'}`
+                        : 'Select ideas below to make practice from them'}
                     </h2>
                     <p className="field-hint" style={{ margin: '4px 0 0' }}>
-                      {selectedDiscoveriesCount} of {discoveries.length} ideas selected · {generatedDiscoveriesCount} {generatedDiscoveriesCount === 1 ? 'draft' : 'drafts'} ready
+                      {selectedDiscoveriesCount} of {discoveries.length} ideas selected · {generatedDiscoveriesCount} {generatedDiscoveriesCount === 1 ? 'draft' : 'drafts'} made · each becomes a recall card and an applied scenario
                     </p>
                   </div>
                   {canContinueStage1 && (
                     <button type="button" className="btn-ghost" onClick={() => setShowGenerateWhenPaused(false)}>
-                      ← Back to continue scan
+                      ← Back to finding ideas
                     </button>
                   )}
                 </div>
@@ -1095,7 +1139,7 @@ export function AiWorkspaceView() {
                 <div className="ai-generate-row">
                   {activeProvider.presets.length > 0 && activePreset && (
                     <label className="field-label ai-slim-field" htmlFor="ai-stage2-preset-select">
-                      Stage 2 model preset
+                      Model for writing practice
                       <select
                         id="ai-stage2-preset-select"
                         className="field-select"
@@ -1122,7 +1166,7 @@ export function AiWorkspaceView() {
                       onClick={() => setConfirmRecommend(true)}
                     >
                       <SparkleIcon size={15} aria-hidden="true" />
-                      <span>Recommend preset for this book…</span>
+                      <span>Suggest a model for this book…</span>
                     </button>
                   )}
                 </div>
@@ -1130,7 +1174,7 @@ export function AiWorkspaceView() {
                 {activeProvider.classifierModel && confirmRecommend && (
                   <div className="calm-note">
                     <p>
-                      Send up to 3 short excerpts (at most 4,500 characters) from <strong>{book.title}</strong> to {activeProvider.label} ({activeProvider.classifierModel}) at {activeProvider.destination} to suggest a Stage 2 preset. Provider charges may apply.
+                      Send up to 3 short excerpts (at most 4,500 characters in total) from <strong>{book.title}</strong> to {activeProvider.label} ({activeProvider.classifierModel}) to suggest a model for writing practice. Provider charges may apply.
                     </p>
                     <div className="actions">
                       <button type="button" className="btn btn-secondary" disabled={recommending || busy || running} onClick={recommendPreset}>
@@ -1160,12 +1204,12 @@ export function AiWorkspaceView() {
                       disabled={busy || running || recommending}
                     />
                     <span>
-                      Send {nextStage2Ideas} selected {nextStage2Ideas === 1 ? 'idea' : 'ideas'} and surrounding book context to {activeLabel} ({activeProvider.destination}) (~{nextStage2Calls} {nextStage2Calls === 1 ? 'call' : 'calls'}). Provider charges may apply.
+                      Send {nextStage2Ideas} selected {nextStage2Ideas === 1 ? 'idea' : 'ideas'} and the surrounding book text to {activeLabel}, about {nextStage2Calls} {nextStage2Calls === 1 ? 'request' : 'requests'}. Provider charges may apply.
                     </span>
                   </label>
                 )}
 
-                <div className="actions">
+                <div className="actions" id="ai-make-practice">
                   <button
                     type="button"
                     className="btn"
@@ -1174,7 +1218,7 @@ export function AiWorkspaceView() {
                   >
                     <SparkleIcon size={15} weight="fill" aria-hidden="true" />
                     <span>
-                      {busy ? 'Working…' : `Generate study drafts (${pendingSelectedCount})`}
+                      {busy ? 'Working…' : `Make practice drafts (${pendingSelectedCount})`}
                     </span>
                   </button>
                   {hasDrafts && (
@@ -1196,7 +1240,7 @@ export function AiWorkspaceView() {
                         : `All drafts reviewed · ${acceptedDraftsCount} accepted into Study`}
                     </h2>
                     <p className="field-hint" style={{ margin: '4px 0 0' }}>
-                      Click any card below to check its quote, edit wording if needed, and accept it into Practice &amp; Review.
+                      Open a draft to check it against its quote, adjust the wording, and accept it into Practice and Review.
                     </p>
                   </div>
                   <div className="actions">
@@ -1229,7 +1273,9 @@ export function AiWorkspaceView() {
                 <div>
                   <h2 className="ai-next-title">
                     {page?.run.status === 'completed'
-                      ? 'Analysis complete'
+                      ? pendingDraftsCount > 0
+                        ? `${pendingDraftsCount} ${pendingDraftsCount === 1 ? 'draft' : 'drafts'} ready to review`
+                        : 'Analysis complete'
                       : page?.run.status === 'running'
                         ? 'Analysing book…'
                         : 'Analyze this book'}
@@ -1237,8 +1283,8 @@ export function AiWorkspaceView() {
                   {preview && (
                     <p className="field-hint" style={{ margin: '4px 0 0' }}>
                       {page
-                        ? `${page.run.nextChunk} of ${page.run.totalChunks} chunks checked`
-                        : `${preview.totalChunks} text chunks · approximately ${preview.totalCalls} calls`}
+                        ? `${page.run.nextChunk} of ${page.run.totalChunks} parts checked`
+                        : `${preview.totalChunks} parts · about ${preview.totalCalls} requests`}
                     </p>
                   )}
                 </div>
@@ -1257,31 +1303,45 @@ export function AiWorkspaceView() {
                   />
                   <span>
                     {activeProvider.id === 'n8n'
-                      ? `Send this step’s book text and attribution to ${activeProvider.destination} and its configured provider, ${activeLabel}. Provider charges may apply.`
-                      : `Send this step’s book text and attribution to ${activeLabel} (${activeProvider.destination}). Provider charges may apply.`}
+                      ? `Send this step’s book text and attribution to your n8n workflow, which passes it to ${activeLabel}. Provider charges may apply.`
+                      : `Send this step’s book text and attribution to ${activeLabel}. Provider charges may apply.`}
                   </span>
                 </label>
 
                 <div className="actions">
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={!stage1Consent || busy || running || recommending}
-                    onClick={() => runAction('start')}
-                  >
-                    <PlayIcon size={15} weight="fill" aria-hidden="true" />
-                    <span>{busy ? 'Working…' : 'Start new book analysis'}</span>
-                  </button>
+                  {pendingDraftsCount > 0 && !running && (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        const firstPending = drafts.find(item => item.status === 'draft');
+                        if (firstPending) setActiveDraftId(firstPending.id);
+                      }}
+                    >
+                      <span>Review next draft</span>
+                      <ArrowRightIcon size={15} aria-hidden="true" />
+                    </button>
+                  )}
                   {canContinueSingle && (
                     <button
                       type="button"
-                      className="btn btn-secondary"
+                      className="btn"
                       disabled={!stage1Consent || busy || recommending}
                       onClick={() => runAction('continue')}
                     >
-                      Continue analysis
+                      <PlayIcon size={15} weight="fill" aria-hidden="true" />
+                      <span>{busy ? 'Working…' : 'Continue analysis'}</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className={canContinueSingle || pendingDraftsCount > 0 ? 'btn-ghost run-start-over' : 'btn'}
+                    disabled={!stage1Consent || busy || running || recommending}
+                    onClick={() => runAction('start')}
+                  >
+                    {!canContinueSingle && pendingDraftsCount === 0 && <PlayIcon size={15} weight="fill" aria-hidden="true" />}
+                    <span>{busy && !canContinueSingle ? 'Working…' : canContinueSingle ? 'Start over from the beginning' : 'Start new book analysis'}</span>
+                  </button>
                   {running && (
                     <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => runAction('pause')}>
                       <PauseIcon size={15} aria-hidden="true" />
@@ -1298,10 +1358,18 @@ export function AiWorkspaceView() {
             <div className="ai-collection-shell">
               {viewingTieredRun && (
                 <div className="ai-view-bar">
-                  <div className="segmented-bar" role="tablist" aria-label="Workspace items">
+                  <div
+                    className="segmented-bar"
+                    role="tablist"
+                    aria-label="Workspace items"
+                    onKeyDown={event => handleTabListKeyDown(event, workspaceTabs, activeTab, setManualTab)}
+                  >
                     <button
                       type="button"
                       role="tab"
+                      id="ai-tab-ideas"
+                      aria-controls="ai-panel-ideas"
+                      tabIndex={activeTab === 'ideas' ? 0 : -1}
                       className={`segmented-tab${activeTab === 'ideas' ? ' active' : ''}`}
                       aria-selected={activeTab === 'ideas'}
                       onClick={() => setManualTab('ideas')}
@@ -1311,6 +1379,9 @@ export function AiWorkspaceView() {
                     <button
                       type="button"
                       role="tab"
+                      id="ai-tab-drafts"
+                      aria-controls="ai-panel-drafts"
+                      tabIndex={activeTab === 'drafts' ? 0 : -1}
                       className={`segmented-tab${activeTab === 'drafts' ? ' active' : ''}`}
                       aria-selected={activeTab === 'drafts'}
                       onClick={() => setManualTab('drafts')}
@@ -1323,59 +1394,49 @@ export function AiWorkspaceView() {
 
               {/* IDEAS CARD GRID */}
               {viewingTieredRun && activeTab === 'ideas' && (
-                <section role="tabpanel" aria-label="Discovered ideas" style={{ display: 'grid', gap: 14 }}>
+                <section id="ai-panel-ideas" role="tabpanel" aria-labelledby="ai-tab-ideas" style={{ display: 'grid', gap: 14 }}>
                   <div className="ai-filter-row">
-                    <div className="study-scope-chips" role="group" aria-label="Filter ideas">
-                      {(
-                        [
-                          { id: 'all', label: `All (${discoveries.length})` },
-                          { id: 'essential', label: `Essential (${essentialCount})` },
-                          { id: 'useful', label: `Useful (${usefulCount})` },
-                          ...(optionalCount > 0 ? [{ id: 'optional' as const, label: `Optional (${optionalCount})` }] : []),
-                          { id: 'selected', label: `Selected (${selectedDiscoveriesCount})` },
-                        ] as { id: IdeaFilter; label: string }[]
-                      ).map(pill => (
-                        <button
-                          key={pill.id}
-                          type="button"
-                          className={`scope-chip${ideaFilter === pill.id ? ' active' : ''}`}
-                          aria-pressed={ideaFilter === pill.id}
-                          onClick={() => setIdeaFilter(pill.id)}
-                        >
-                          {pill.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="toc-filter" role="group" aria-label="Order ideas">
-                      <button
-                        type="button"
-                        className={`toc-filter-btn${ideaGrouping === 'priority' ? ' active' : ''}`}
-                        aria-pressed={ideaGrouping === 'priority'}
-                        onClick={() => setIdeaGrouping('priority')}
-                      >
-                        By priority
-                      </button>
-                      <button
-                        type="button"
-                        className={`toc-filter-btn${ideaGrouping === 'chapter' ? ' active' : ''}`}
-                        aria-pressed={ideaGrouping === 'chapter'}
-                        onClick={() => setIdeaGrouping('chapter')}
-                      >
-                        By chapter
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="actions" style={{ justifyContent: 'space-between' }}>
                     <h2 className="ai-grid-heading">Discovered ideas</h2>
-                    <div className="discovery-toolbar" role="group" aria-label="Quick idea selection">
-                      <button type="button" className="btn-ghost" disabled={busy || running || updatingSelection} onClick={() => updateDiscoverySelection({ action: 'preset', preset: 'essential' })}>Essential only</button>
-                      <button type="button" className="btn-ghost" disabled={busy || running || updatingSelection} onClick={() => updateDiscoverySelection({ action: 'preset', preset: 'recommended' })}>Recommended</button>
-                      <button type="button" className="btn-ghost" disabled={busy || running || updatingSelection} onClick={() => updateDiscoverySelection({ action: 'preset', preset: 'all' })}>Select all</button>
-                      <button type="button" className="btn-ghost" disabled={busy || running || updatingSelection} onClick={() => updateDiscoverySelection({ action: 'preset', preset: 'none' })}>Clear</button>
+                    <div className="actions" style={{ gap: 12 }}>
+                      <label className="field-label ai-slim-field ai-filter-select" htmlFor="ai-idea-filter">
+                        Show
+                        <select id="ai-idea-filter" className="field-select" value={ideaFilter} onChange={event => setIdeaFilter(event.target.value as IdeaFilter)}>
+                          <option value="all">All ideas ({discoveries.length})</option>
+                          <option value="essential">Essential ({essentialCount})</option>
+                          <option value="useful">Useful ({usefulCount})</option>
+                          {optionalCount > 0 && <option value="optional">Optional ({optionalCount})</option>}
+                          <option value="selected">Selected ({selectedDiscoveriesCount})</option>
+                        </select>
+                      </label>
+                      <label className="field-label ai-slim-field ai-filter-select" htmlFor="ai-idea-order">
+                        Order
+                        <select id="ai-idea-order" className="field-select" value={ideaGrouping} onChange={event => setIdeaGrouping(event.target.value as IdeaGrouping)}>
+                          <option value="priority">By priority</option>
+                          <option value="chapter">By chapter</option>
+                        </select>
+                      </label>
+                      <label className="field-label ai-slim-field ai-filter-select" htmlFor="ai-idea-select">
+                        Select
+                        <select
+                          id="ai-idea-select"
+                          className="field-select"
+                          value=""
+                          disabled={busy || running || updatingSelection}
+                          onChange={event => {
+                            const preset = event.target.value as 'essential' | 'recommended' | 'all' | 'none' | '';
+                            if (preset) void updateDiscoverySelection({ action: 'preset', preset });
+                          }}
+                        >
+                          <option value="" disabled>Choose…</option>
+                          <option value="essential">Essential only</option>
+                          <option value="recommended">Essential and useful</option>
+                          <option value="all">All ideas</option>
+                          <option value="none">None</option>
+                        </select>
+                      </label>
                     </div>
                   </div>
+                  <PriorityGlossary />
 
                   {filteredDiscoveries.length === 0 ? (
                     <div className="panel-card empty-state">
@@ -1408,7 +1469,7 @@ export function AiWorkspaceView() {
                                   <input
                                     type="checkbox"
                                     className="ai-grid-check"
-                                    aria-label={item.title}
+                                    aria-label={`Select “${item.title}” for practice`}
                                     checked={item.selected}
                                     disabled={busy || running || updatingSelection || isGenerated}
                                     onChange={event => updateDiscoverySelection({
@@ -1427,7 +1488,6 @@ export function AiWorkspaceView() {
                                   <h3 className="ai-grid-card-title">{item.title}</h3>
                                   <span className="ai-grid-card-meta">{item.unit.location}</span>
                                   <p className="ai-grid-card-excerpt">{item.reason}</p>
-                                  <span className="ai-grid-card-cue">Inspect details →</span>
                                 </button>
                               </article>
                             );
@@ -1436,14 +1496,40 @@ export function AiWorkspaceView() {
                       </div>
                     ))
                   )}
+
+                  {pendingSelectedCount > 0 && topActionMode === 'generate' && (
+                    <div className="ai-selection-footer" role="region" aria-label="Selection">
+                      <span>
+                        <strong>{selectedDiscoveriesCount}</strong> of {discoveries.length} selected
+                        {pendingSelectedCount !== selectedDiscoveriesCount ? ` · ${pendingSelectedCount} without practice yet` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          const target = document.getElementById('ai-stage2-consent') ?? document.getElementById('ai-make-practice');
+                          target?.scrollIntoView({ block: 'center' });
+                          target?.focus();
+                        }}
+                      >
+                        Make practice <ArrowRightIcon size={14} aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
                 </section>
               )}
 
               {/* DRAFTS CARD GRID */}
               {(!viewingTieredRun || activeTab === 'drafts') && (
-                <section role="tabpanel" aria-label="Study drafts to review" style={{ display: 'grid', gap: 14 }}>
+                <section
+                  id="ai-panel-drafts"
+                  role={viewingTieredRun ? 'tabpanel' : undefined}
+                  aria-labelledby={viewingTieredRun ? 'ai-tab-drafts' : undefined}
+                  aria-label={viewingTieredRun ? undefined : 'Drafts'}
+                  style={{ display: 'grid', gap: 14 }}
+                >
                   <div className="ai-filter-row">
-                    <h2 className="ai-grid-heading">Study drafts to review</h2>
+                    <h2 className="ai-grid-heading">Drafts</h2>
                     {drafts.length > 1 && (
                       <div className="study-scope-chips" role="group" aria-label="Filter drafts" style={{ flex: '0 1 auto' }}>
                         {(
@@ -1470,10 +1556,10 @@ export function AiWorkspaceView() {
 
                   {filteredDrafts.length === 0 ? (
                     <div className="panel-card empty-state">
-                      <h3>{drafts.length === 0 ? 'No study drafts generated yet.' : 'No drafts match this filter.'}</h3>
+                      <h3>{drafts.length === 0 ? 'No practice drafts yet.' : 'No drafts match this filter.'}</h3>
                       <p>
                         {drafts.length === 0
-                          ? 'Pick the ideas you want from the Ideas grid, then generate drafts above.'
+                          ? 'Select ideas in the Ideas tab, then make practice from them above.'
                           : 'Switch filter to see your other drafts.'}
                       </p>
                       {drafts.length === 0 && hasDiscoveries && (
@@ -1502,9 +1588,6 @@ export function AiWorkspaceView() {
                             >
                               <h3 className="ai-grid-card-title">{draft.title}</h3>
                               <p className="ai-grid-card-excerpt">{draft.question}</p>
-                              <span className="ai-grid-card-cue">
-                                {draft.status === 'accepted' ? 'View or open in Study →' : 'Review & accept →'}
-                              </span>
                             </button>
                           </article>
                         );
@@ -1531,8 +1614,8 @@ export function AiWorkspaceView() {
 
           {page && !running && !hasDiscoveries && !hasDrafts && (
             <div className="panel-card empty-state">
-              <h3>No usable ideas found in the scanned portion yet.</h3>
-              <p>Continue scanning if parts remain, or start a fresh pass.</p>
+              <h3>No usable ideas found in the parts checked so far.</h3>
+              <p>Continue finding ideas if parts remain, or start over from the beginning.</p>
             </div>
           )}
         </div>

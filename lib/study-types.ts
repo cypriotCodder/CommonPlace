@@ -38,4 +38,5 @@ export type StudyAction =
   | { type: 'book-notes'; bookId: string; notes: string }
   | { type: 'read' }
   | { type: 'practice'; choice: PracticeChoice }
-  | { type: 'review'; cardId: string; outcome: ReviewOutcome };
+  | { type: 'review'; cardId: string; outcome: ReviewOutcome }
+  | { type: 'review-undo'; cardId: string; previousDueAt: number | null };

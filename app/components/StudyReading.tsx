@@ -28,6 +28,7 @@ export function StudyReading() {
     includeStarter,
     matchesStudyScope,
     navigate,
+    activeBookId,
     openBookReader,
     openBookInWorkspace,
     act,
@@ -58,10 +59,15 @@ export function StudyReading() {
   const activeNoteOption = useMemo(() => {
     if (noteOptions.length === 0) return { key: 'starter', label: 'Database indexing', target: { kind: 'starter' as const } };
     if (noteOptions.length === 1) return noteOptions[0];
-    return noteOptions.find(opt => opt.key === preferredNotesTargetKey) ?? noteOptions[0];
-  }, [noteOptions, preferredNotesTargetKey]);
+    // Default to the book the learner is working in (last opened elsewhere), then one they have started reading.
+    const startedBook = scopedBooks.find(book => book.lastUnitId);
+    return noteOptions.find(opt => opt.key === preferredNotesTargetKey)
+      ?? noteOptions.find(opt => activeBookId && opt.key === `book:${activeBookId}`)
+      ?? noteOptions.find(opt => startedBook && opt.key === `book:${startedBook.id}`)
+      ?? noteOptions[0];
+  }, [activeBookId, noteOptions, preferredNotesTargetKey, scopedBooks]);
 
-  const { notes, status, changeNotes, retrySave } = useNotes(activeNoteOption.target);
+  const { notes, status, saveFailed, changeNotes, retrySave } = useNotes(activeNoteOption.target);
   const [busy, setBusy] = useState(false);
   const [showNotes, setShowNotes] = useState(true);
 
@@ -226,7 +232,7 @@ export function StudyReading() {
       <div className="actions" style={{ justifyContent: hasScopedBooks ? 'flex-end' : 'space-between', marginBottom: 14 }}>
         {!hasScopedBooks && (
           <span className="field-hint" style={{ margin: 0 }}>
-            Indexing progress: {completedCount} / 5 activities · {data.read ? 'Read' : 'Unread'} · {data.practice ? 'Practiced' : 'Not practiced'} · {confidentCount} / 3 confident
+            Starter lesson progress: {completedCount} of 5 activities · {data.read ? 'Read' : 'Unread'} · {data.practice ? 'Practiced' : 'Not practiced'} · {confidentCount} / 3 confident
           </span>
         )}
         <button
@@ -246,11 +252,9 @@ export function StudyReading() {
             <article className="reading-paper" aria-labelledby="book-digest-title">
               {scopedBooks.length === 1 ? (
                 <>
-                  <p className="eyebrow">
-                    Study digest{scopedBooks[0].author ? ` · ${scopedBooks[0].author}` : ''}
-                  </p>
                   <h2 id="book-digest-title" className="article-title">{scopedBooks[0].title}</h2>
                   <div className="article-meta">
+                    {scopedBooks[0].author && <span>{scopedBooks[0].author}</span>}
                     <span>{scopedBooks[0]._count.units} {scopedBooks[0]._count.units === 1 ? 'section' : 'sections'}</span>
                     <span>{scopedMaterials.length} accepted {scopedMaterials.length === 1 ? 'idea' : 'ideas'}</span>
                     <span>{manualPassages.length} saved {manualPassages.length === 1 ? 'passage' : 'passages'}</span>
@@ -258,9 +262,6 @@ export function StudyReading() {
                 </>
               ) : (
                 <>
-                  <p className="eyebrow">
-                    {booksMode === 'all' ? `All books (${scopedBooks.length})` : `${scopedBooks.length} books selected`}
-                  </p>
                   <h2 id="book-digest-title" className="article-title">Study digest</h2>
                   <p className="lead">
                     Accepted key ideas and saved quotations from {scopedBooks.map(book => book.title).join(' · ')}.
@@ -297,7 +298,7 @@ export function StudyReading() {
                         </div>
                         <h4 className="digest-idea-title">{material.title}</h4>
                         <p className="digest-idea-answer">{material.answer}</p>
-                        <figure className="saved-passage-card" style={{ margin: 0 }}>
+                        <figure className="digest-idea-quote">
                           <blockquote>{material.passage.quote}</blockquote>
                           <figcaption>
                             <cite>{material.passage.title}</cite>
@@ -395,10 +396,10 @@ export function StudyReading() {
 
           {includeStarter && (
             <article className="reading-paper" aria-labelledby="reading-article-title">
-              <p className="eyebrow">Databases · Concept 01 · Starter</p>
               <h2 id="reading-article-title" className="article-title">Understanding indexes</h2>
               <p className="lead">A way to find the rows you need without searching through every row you have.</p>
               <div className="article-meta">
+                <span>Starter lesson · Databases</span>
                 <span>8 min read</span>
                 <span>Foundations</span>
                 <span>Read, practice, review</span>
@@ -534,7 +535,7 @@ export function StudyReading() {
               />
               <div className="field-hint" id="save-status" role="status" style={{ margin: 0 }}>{status}</div>
               <div>
-                <button type="button" className="btn-ghost" onClick={retrySave}>Retry save</button>
+                {saveFailed && <button type="button" className="btn-ghost" onClick={retrySave}>Retry save</button>}
               </div>
             </div>
 

@@ -10,6 +10,7 @@ type DraftEntry = {
   version: number;
   savedVersion: number;
   status: string;
+  failed: boolean;
 };
 
 function targetKey(target: NotesTarget): string {
@@ -38,7 +39,7 @@ export function useNotes(target: NotesTarget = { kind: 'starter' }) {
       }
       return existing;
     }
-    const created: DraftEntry = { notes: fallback, version: 0, savedVersion: 0, status: 'Saved on this device' };
+    const created: DraftEntry = { notes: fallback, version: 0, savedVersion: 0, status: 'Saved on this device', failed: false };
     drafts.current.set(entryKey, created);
     return created;
   };
@@ -56,9 +57,13 @@ export function useNotes(target: NotesTarget = { kind: 'starter' }) {
       if (saveTarget.kind === 'starter') await saveNotes(notes);
       else await saveBookNotes(saveTarget.bookId, notes);
       current.savedVersion = version;
-      if (version === current.version) current.status = 'Saved on this device';
+      if (version === current.version) {
+        current.status = 'Saved on this device';
+        current.failed = false;
+      }
     } catch {
       if (version === current.version) {
+        current.failed = true;
         current.status = 'Could not save. Your text is still here; edit it or select Retry save.';
       }
     }
@@ -89,6 +94,7 @@ export function useNotes(target: NotesTarget = { kind: 'starter' }) {
     current.notes = value;
     current.version++;
     current.status = 'Saving…';
+    current.failed = false;
     bump();
     const existingTimer = timers.current.get(key);
     if (existingTimer) clearTimeout(existingTimer);
@@ -109,5 +115,5 @@ export function useNotes(target: NotesTarget = { kind: 'starter' }) {
     void persist(snapshotTarget);
   }
 
-  return { notes: entry.notes, status: entry.status, changeNotes, retrySave };
+  return { notes: entry.notes, status: entry.status, saveFailed: entry.failed, changeNotes, retrySave };
 }

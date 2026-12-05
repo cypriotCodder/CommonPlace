@@ -13,6 +13,12 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       if (!changed.count) throw new InputError('This draft is no longer available.', 409);
       return privateJson({ ok: true });
     }
+    const restore = z.object({ action: z.literal('restore') }).strict().safeParse(raw);
+    if (restore.success) {
+      const changed = await db.aiSuggestion.updateMany({ where: { id, status: 'rejected' }, data: { status: 'draft' } });
+      if (!changed.count) throw new InputError('This draft can no longer be restored.', 409);
+      return privateJson({ ok: true });
+    }
     const parsed = approvalSchema.safeParse(raw);
     if (!parsed.success) throw new InputError('Review the material and supply valid question, answer, choices, and explanation.');
     if (parsed.data.verifiedSource && !['http:', 'https:'].includes(new URL(parsed.data.verifiedSource).protocol)) throw new InputError('Use an HTTP or HTTPS source URL.');

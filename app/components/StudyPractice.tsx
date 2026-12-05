@@ -338,7 +338,7 @@ export function StudyPractice() {
             {!bookFeedback && (
               <div>
                 <button type="submit" className="btn" disabled={bookBusy || !bookChoice}>
-                  {bookBusy ? 'Saving…' : 'Check this answer'}
+                  {bookBusy ? 'Checking…' : 'Check this answer'}
                 </button>
               </div>
             )}

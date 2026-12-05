@@ -1,22 +1,25 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { BookOpenIcon, MagnifyingGlassIcon, PlusIcon, SparkleIcon, XIcon } from '@phosphor-icons/react';
-import type { LibraryBook, SourceUnit } from '../../lib/book-types';
-import { bookApi, clothClass, errorMessage, jsonOptions, passagesChanged } from './book-api';
+import { ArrowRightIcon, BookOpenIcon, MagnifyingGlassIcon, PlusIcon, SparkleIcon, XIcon } from '@phosphor-icons/react';
+import type { LibraryBook } from '../../lib/book-types';
+import { bookApi, booksChanged, clothClass, errorMessage, jsonOptions, passagesChanged } from './book-api';
 import { useStudy } from './StudyProvider';
 
 type SearchResult = { id: string; location: string; snippet: string };
-type Selection = { start: number; end: number; quote: string };
 
-function booksChanged() {
-  window.dispatchEvent(new Event('commonplace:books-changed'));
-}
+const searchDelayMs = 300;
 
 export function LibraryView() {
-  const { view, activeBookId, setActiveBookId, openBookInWorkspace, openBookInStudy, openBookReader, dueCards } = useStudy();
+  const { view, activeBookId, setActiveBookId, openBookInWorkspace, openBookInStudy, openBookReader, dueCards, clothById } = useStudy();
+  // The details sheet opens on an explicit choice (a shelf click or a ?book= deep link),
+  // not whenever another view happened to make a book active.
+  const [sheetBookId, setSheetBookId] = useState<string | null>(null);
+  const previousActiveBookId = useRef<string | null>(null);
+  const returnFocusId = useRef<string | null>(null);
   const [books, setBooks] = useState<LibraryBook[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [filterQuery, setFilterQuery] = useState('');
   const [showImport, setShowImport] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -24,44 +27,49 @@ export function LibraryView() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [searched, setSearched] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [searchedQuery, setSearchedQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
   const [more, setMore] = useState(false);
-  const [source, setSource] = useState<SourceUnit | null>(null);
-  const [selection, setSelection] = useState<Selection | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [keepPassages, setKeepPassages] = useState(true);
 
-  const sourceRef = useRef<HTMLTextAreaElement>(null);
-  const focusSourceQuery = useRef<string | null>(null);
   const requestVersion = useRef(0);
   const trackedImport = useRef<string | null>(null);
+  const sheetHeadingRef = useRef<HTMLHeadingElement>(null);
 
-  const book = books.find(item => item.id === activeBookId) ?? null;
+  const book = view === 'library' ? (books.find(item => item.id === sheetBookId) ?? null) : null;
+
+  useEffect(() => {
+    if (activeBookId !== previousActiveBookId.current && view === 'library' && activeBookId) {
+      returnFocusId.current = activeBookId;
+      setSheetBookId(activeBookId);
+    }
+    previousActiveBookId.current = activeBookId;
+  }, [activeBookId, view]);
   const importing = books.some(item => item.status === 'extracting' || item.status === 'deleting');
 
   const refresh = useCallback(async () => {
     const list = await bookApi<LibraryBook[]>('/api/books');
     setBooks(list);
     setLoaded(true);
+    setLoadError('');
   }, []);
 
-  useEffect(() => {
-    refresh().catch(err => setError(errorMessage(err)));
+  const retryLoad = useCallback(() => {
+    refresh().catch(err => setLoadError(errorMessage(err)));
   }, [refresh]);
 
   useEffect(() => {
-    if (view === 'library') {
-      refresh().catch(() => {});
-    }
-  }, [view, refresh]);
+    if (view === 'library') retryLoad();
+  }, [view, retryLoad]);
 
   useEffect(() => {
     if (!importing) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
-      try { if (!cancelled) await refresh(); } catch (err) { if (!cancelled) setError(errorMessage(err)); }
+      try { if (!cancelled) await refresh(); } catch (err) { if (!cancelled) setLoadError(errorMessage(err)); }
       if (!cancelled) timer = setTimeout(poll, 1000);
     }
     timer = setTimeout(poll, 1000);
@@ -72,27 +80,57 @@ export function LibraryView() {
     const imported = books.find(item => item.id === trackedImport.current);
     if (imported?.status === 'ready' || imported?.status === 'failed') {
       setNotice(imported.status === 'ready'
-        ? 'Import complete. Search the book below or open it in AI Workspace.'
-        : 'Import failed. Open the book details below to inspect the error.');
+        ? `${imported.title} is ready. Read it, search it, or find its key ideas.`
+        : `${imported.title} could not be imported. Open it to see why.`);
       trackedImport.current = null;
       booksChanged();
     }
   }, [books]);
 
-  function selectBook(id: string | null) {
+  const resetSheet = useCallback(() => {
     requestVersion.current++;
-    setActiveBookId(id);
-    setSource(null);
-    setSelection(null);
     setResults([]);
-    setSearched(false);
+    setSearchedQuery('');
     setMore(false);
     setDeleting(false);
     setError('');
-    setNotice('');
     setSearchQuery('');
+    setSearching(false);
     setBusy(false);
+  }, []);
+
+  function selectBook(id: string) {
+    returnFocusId.current = id;
+    resetSheet();
+    setNotice('');
+    setSheetBookId(id);
+    previousActiveBookId.current = id;
+    setActiveBookId(id);
   }
+
+  const closeSheet = useCallback(() => {
+    resetSheet();
+    setSheetBookId(null);
+    const id = returnFocusId.current;
+    requestAnimationFrame(() => {
+      if (id) document.querySelector<HTMLButtonElement>(`[data-book-tile="${CSS.escape(id)}"]`)?.focus();
+    });
+  }, [resetSheet]);
+
+  // Move focus into the sheet when it opens; Escape closes it.
+  const openBookId = book?.id ?? null;
+  useEffect(() => {
+    if (!openBookId) return;
+    requestAnimationFrame(() => sheetHeadingRef.current?.focus());
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        event.preventDefault();
+        closeSheet();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openBookId, closeSheet]);
 
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -100,12 +138,12 @@ export function LibraryView() {
     const body = new FormData(form);
     const file = body.get('file');
     if (!(file instanceof File) || file.size === 0 || file.size > 25 * 1024 * 1024) {
-      setError('Choose a nonempty PDF or EPUB up to 25 MB.');
+      setError('Choose a PDF or EPUB file that is not empty and is at most 25 MB.');
       return;
     }
     setUploading(true);
     setError('');
-    setNotice('Importing file to your local library…');
+    setNotice('Importing the file into your local library…');
     try {
       const result = await bookApi<{ id: string }>('/api/books', { method: 'POST', body });
       form.reset();
@@ -113,8 +151,7 @@ export function LibraryView() {
       setShowImport(false);
       await refresh();
       booksChanged();
-      selectBook(result.id);
-      setNotice('File received. Extracting text locally…');
+      setNotice('File received. Extracting its text on this computer…');
     } catch (err) {
       setError(errorMessage(err));
       setNotice('');
@@ -123,103 +160,39 @@ export function LibraryView() {
     }
   }
 
-  async function searchBook(event: FormEvent) {
-    event.preventDefault();
-    if (!book) return;
-    const version = ++requestVersion.current;
-    setBusy(true);
-    setError('');
-    setSource(null);
-    setSelection(null);
-    try {
-      const response = await bookApi<{ results: SearchResult[]; more: boolean }>(
-        `/api/books/${book.id}/search?q=${encodeURIComponent(searchQuery.trim())}`,
-      );
-      if (version !== requestVersion.current) return;
-      setResults(response.results);
-      setMore(response.more);
-      setSearched(true);
-    } catch (err) {
-      if (version === requestVersion.current) setError(errorMessage(err));
-    } finally {
-      if (version === requestVersion.current) setBusy(false);
-    }
-  }
-
+  // Live search inside the selected book, debounced.
+  const trimmedQuery = searchQuery.trim();
+  const bookIdForSearch = book?.status === 'ready' ? book.id : null;
   useEffect(() => {
-    if (!source || focusSourceQuery.current === null) return;
-    const needle = focusSourceQuery.current;
-    focusSourceQuery.current = null;
-    const field = sourceRef.current;
-    if (!field) return;
-    field.scrollIntoView({ block: 'center' });
-    field.focus();
-    const index = needle ? source.text.toLowerCase().indexOf(needle) : -1;
-    if (index >= 0) field.setSelectionRange(index, index + needle.length);
-  }, [source]);
-
-  async function openSource(unitId: string) {
-    if (!book) return;
+    if (!bookIdForSearch) return;
+    if (trimmedQuery.length < 2) {
+      requestVersion.current++;
+      setResults([]);
+      setSearchedQuery('');
+      setMore(false);
+      setSearching(false);
+      return;
+    }
     const version = ++requestVersion.current;
-    setBusy(true);
-    setError('');
-    setSelection(null);
-    try {
-      const unit = await bookApi<SourceUnit>(`/api/books/${book.id}/units/${unitId}`);
-      if (version !== requestVersion.current) return;
-      focusSourceQuery.current = searchQuery.trim().toLowerCase();
-      setSource(unit);
-    } catch (err) {
-      if (version === requestVersion.current) setError(errorMessage(err));
-    } finally {
-      if (version === requestVersion.current) setBusy(false);
-    }
-  }
-
-  function useSelection() {
-    const field = sourceRef.current;
-    if (!source || !field || field.selectionEnd <= field.selectionStart) {
-      setError('Select text in the source field first. You can use Shift and the arrow keys.');
-      return;
-    }
-    const start = field.selectionStart;
-    const end = field.selectionEnd;
-    const quote = source.text.slice(start, end);
-    if (!quote.trim() || quote.length > 20_000) {
-      setError('Select a nonempty passage of at most 20,000 characters.');
-      return;
-    }
-    setSelection({ start, end, quote });
-    setError('');
-    setNotice('Review the exact passage and its source details below.');
-    requestAnimationFrame(() => document.getElementById('selected-quote')?.focus());
-  }
-
-  async function savePassage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!source || !selection) return;
-    const fields = new FormData(event.currentTarget);
-    setBusy(true);
-    setError('');
-    try {
-      await bookApi('/api/passages', jsonOptions('POST', {
-        ...selection,
-        unitId: source.id,
-        title: fields.get('title'),
-        author: fields.get('author'),
-        location: fields.get('location'),
-      }));
-      setSelection(null);
-      setNotice('Passage saved to Understanding indexes.');
-      passagesChanged();
-      await refresh();
-      sourceRef.current?.focus();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
+    setSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const response = await bookApi<{ results: SearchResult[]; more: boolean }>(
+          `/api/books/${bookIdForSearch}/search?q=${encodeURIComponent(trimmedQuery)}`,
+        );
+        if (version !== requestVersion.current) return;
+        setResults(response.results);
+        setMore(response.more);
+        setSearchedQuery(trimmedQuery);
+        setError('');
+      } catch (err) {
+        if (version === requestVersion.current) setError(errorMessage(err));
+      } finally {
+        if (version === requestVersion.current) setSearching(false);
+      }
+    }, searchDelayMs);
+    return () => clearTimeout(timer);
+  }, [bookIdForSearch, trimmedQuery]);
 
   async function editMetadata(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -234,7 +207,7 @@ export function LibraryView() {
       }));
       await refresh();
       booksChanged();
-      setNotice('Book details saved. Existing passages retain their saved attribution.');
+      setNotice('Book details saved. Passages you already saved keep their original attribution.');
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -242,18 +215,28 @@ export function LibraryView() {
     }
   }
 
-  async function deleteBook() {
+  async function deleteBook(reimport = false) {
     if (!book) return;
+    const title = book.title;
+    const keep = reimport ? true : keepPassages;
     setBusy(true);
     setError('');
     try {
-      await bookApi(`/api/books/${book.id}`, jsonOptions('DELETE', { keepPassages }));
-      selectBook(null);
+      await bookApi(`/api/books/${book.id}`, jsonOptions('DELETE', { keepPassages: keep }));
+      returnFocusId.current = null;
+      resetSheet();
+      setSheetBookId(null);
+      setActiveBookId(null);
       await refresh();
       booksChanged();
       passagesChanged();
       window.dispatchEvent(new Event('commonplace:materials-changed'));
-      setNotice(keepPassages ? 'Book deleted. Saved passages and attribution were kept.' : 'Book and its saved passages deleted.');
+      if (reimport) {
+        setShowImport(true);
+        setNotice(`Removed the failed import of ${title}. Choose the file again to retry.`);
+      } else {
+        setNotice(keep ? `${title} deleted. Its saved passages and attribution were kept.` : `${title} and its saved passages deleted.`);
+      }
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -272,7 +255,7 @@ export function LibraryView() {
       <div className="view-header">
         <div>
           <h1 id="library-title" tabIndex={-1}>Library</h1>
-          <p>Your local shelf of PDF and EPUB books. Everything stays on this computer until you choose to analyze it.</p>
+          <p>Your local shelf of PDF and EPUB books. Everything stays on this computer until you choose to send text to an AI provider.</p>
         </div>
         <button
           type="button"
@@ -294,11 +277,18 @@ export function LibraryView() {
         </div>
       )}
 
-      {error && (
+      {loadError && (
+        <div className="error-banner" role="alert">
+          <span>Your library could not be loaded: {loadError}</span>
+          <button type="button" className="btn-ghost" onClick={retryLoad}>Try again</button>
+        </div>
+      )}
+
+      {error && !book && (
         <div className="error-banner" role="alert">
           <span>{error}</span>
-          <button type="button" className="btn-ghost" onClick={() => refresh().catch(err => setError(errorMessage(err)))}>
-            Refresh library
+          <button type="button" className="btn-ghost" aria-label="Dismiss error" onClick={() => setError('')}>
+            <XIcon size={16} aria-hidden="true" />
           </button>
         </div>
       )}
@@ -308,7 +298,7 @@ export function LibraryView() {
           <div className="inspector-head" style={{ paddingBottom: 12, marginBottom: 12 }}>
             <div>
               <h2>Add a PDF or EPUB</h2>
-              <p className="field-hint">Text-based PDF or EPUB up to 25 MB. Scans and DRM-protected files are unsupported.</p>
+              <p className="field-hint">A text-based PDF or EPUB up to 25 MB. Scanned pages and DRM-protected files can’t be read.</p>
             </div>
             <button type="button" className="btn-ghost" aria-label="Close import form" onClick={() => setShowImport(false)}>
               <XIcon size={18} aria-hidden="true" />
@@ -330,7 +320,7 @@ export function LibraryView() {
           </div>
           <div className="actions">
             <button type="submit" className="btn" disabled={uploading || importing}>
-              {uploading ? 'Uploading…' : importing ? 'Import in progress…' : 'Import book'}
+              {uploading ? 'Uploading…' : importing ? 'Another import is running…' : 'Import book'}
             </button>
             <button type="button" className="btn btn-secondary" onClick={() => setShowImport(false)}>Cancel</button>
           </div>
@@ -348,15 +338,15 @@ export function LibraryView() {
             onChange={event => setFilterQuery(event.target.value)}
           />
         </div>
-        <span className="pill-tag">{books.length} / 200 books</span>
+        <span className="pill-tag">{books.length} of 200 books</span>
       </div>
 
-      {!loaded && !error && <p role="status" className="field-hint">Loading your library…</p>}
+      {!loaded && !loadError && <p role="status" className="field-hint">Loading your library…</p>}
 
       {loaded && books.length === 0 && (
         <div className="panel-card empty-state">
           <h2>Your shelf is empty.</h2>
-          <p>Import a text-based PDF or EPUB to search passages, save exact quotations, or generate study material.</p>
+          <p>Import a text-based PDF or EPUB to read it, save exact quotations, and turn its key ideas into practice.</p>
           <button type="button" className="btn" onClick={() => setShowImport(true)}>
             <PlusIcon size={16} weight="bold" aria-hidden="true" />
             <span>Add your first book</span>
@@ -371,8 +361,8 @@ export function LibraryView() {
             const statusText = item.status === 'ready'
               ? [
                   `${item._count.units} sections`,
-                  item.lastOrdinal !== null && item.lastOrdinal !== undefined ? `Sec. ${item.lastOrdinal + 1}` : null,
-                  aiCount > 0 ? `${aiCount} ideas` : `${item._count.passages} saved`,
+                  item.lastOrdinal !== null && item.lastOrdinal !== undefined ? `at ${item.lastOrdinal + 1}` : null,
+                  aiCount > 0 ? `${aiCount} ideas` : null,
                 ].filter(Boolean).join(' · ')
               : item.status === 'extracting'
                 ? (item.total ? `Extracting ${item.progress} of ${item.total}` : 'Reading file…')
@@ -383,12 +373,14 @@ export function LibraryView() {
               <li key={item.id}>
                 <button
                   type="button"
-                  className={`shelf-tile${item.id === activeBookId ? ' selected' : ''}`}
-                  aria-pressed={item.id === activeBookId}
-                  disabled={busy || uploading}
+                  className={`shelf-tile${item.id === book?.id ? ' selected' : ''}`}
+                  data-book-tile={item.id}
+                  aria-haspopup="dialog"
+                  aria-expanded={item.id === book?.id}
+                  disabled={uploading}
                   onClick={() => selectBook(item.id)}
                 >
-                  <div className={`book-cover ${clothClass(item.id)}`} aria-hidden="true">
+                  <div className={`book-cover ${clothClass(item.id, clothById)}`} aria-hidden="true">
                     <span className="cover-format">{item.format.toUpperCase()}</span>
                     <span className="cover-title">{item.title}</span>
                     <span className="cover-author">{item.author || 'Author unavailable'}</span>
@@ -406,212 +398,219 @@ export function LibraryView() {
 
       {loaded && books.length > 0 && visibleBooks.length === 0 && (
         <div className="panel-card empty-state">
-          <h3>No books match &ldquo;{filterQuery}&rdquo;.</h3>
+          <h2>No books match &ldquo;{filterQuery}&rdquo;.</h2>
           <button type="button" className="btn btn-secondary" onClick={() => setFilterQuery('')}>Clear filter</button>
         </div>
       )}
 
       {book && (
-        <section className="panel-card book-inspector" aria-label="Selected book tools">
-          <div className="inspector-head">
-            <div>
-              <h2>{book.title}</h2>
-              <p className="field-hint">{book.author || 'Author unavailable'} · {book.format.toUpperCase()}</p>
+        <>
+          <div className="reader-backdrop" aria-hidden="true" onClick={closeSheet} />
+          <aside
+            className="reader-drawer drawer-right book-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Book details: ${book.title}`}
+          >
+            <div className="reader-drawer-head">
+              <div style={{ minWidth: 0 }}>
+                <h2 id="book-sheet-title" ref={sheetHeadingRef} tabIndex={-1} className="book-sheet-title">{book.title}</h2>
+                <p className="field-hint" style={{ margin: 0 }}>{book.author || 'Author unavailable'} · {book.format.toUpperCase()}</p>
+              </div>
+              <button type="button" className="reader-bar-btn" aria-label="Close book details" onClick={closeSheet}>
+                <XIcon size={17} aria-hidden="true" />
+              </button>
             </div>
-            <div className="actions">
+
+            <div className="book-sheet-body">
+              {error && (
+                <div className="error-banner" role="alert" style={{ margin: 0 }}>
+                  <span>{error}</span>
+                  <button type="button" className="btn-ghost" aria-label="Dismiss error" onClick={() => setError('')}>
+                    <XIcon size={16} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+
               {book.status === 'ready' && (
-                <>
+                <div className="book-sheet-actions">
                   <button type="button" className="btn" onClick={() => openBookReader(book.id)}>
                     <BookOpenIcon size={16} aria-hidden="true" />
                     <span>{book.lastUnitId ? 'Continue reading' : 'Read book'}</span>
                   </button>
-                  <button type="button" className="btn btn-secondary" onClick={() => openBookInStudy(book.id, 'read')}>
-                    <span>Study</span>
-                  </button>
-                  <button type="button" className="btn btn-secondary" onClick={() => openBookInWorkspace(book.id)}>
-                    <SparkleIcon size={16} aria-hidden="true" />
-                    <span>Analyze in AI Workspace</span>
-                  </button>
-                </>
+                  <div className="book-sheet-links">
+                    <button type="button" className="btn-ghost" onClick={() => openBookInStudy(book.id, 'read')}>
+                      Study this book <ArrowRightIcon size={13} aria-hidden="true" />
+                    </button>
+                    <button type="button" className="btn-ghost" onClick={() => openBookInWorkspace(book.id)}>
+                      <SparkleIcon size={14} aria-hidden="true" />
+                      <span>Find key ideas</span>
+                    </button>
+                  </div>
+                </div>
               )}
-              <button type="button" className="btn btn-secondary" onClick={() => selectBook(null)}>Close</button>
-            </div>
-          </div>
 
-          {book.status === 'ready' && (() => {
-            const bookDue = dueCards.filter(card => card.source?.bookId === book.id).length;
-            const run = book.latestAiRun;
-            const aiSummary = !run
-              ? 'AI scan: not started'
-              : run.scannedChunks >= run.totalChunks && run.totalChunks > 0
-                ? `AI scan complete · ${run.discoveriesCount || run.draftsCount} ideas`
-                : `AI scan ${run.scannedChunks}/${run.totalChunks} chunks${run.discoveriesCount ? ` · ${run.discoveriesCount} ideas` : ''}`;
-            return (
-              <div className="book-status-strip" aria-label="Book progress summary">
-                <span className="pill-tag">
-                  {book.lastLocation
-                    ? `Reading: ${book.lastLocation}${book.lastOrdinal !== null && book.lastOrdinal !== undefined ? ` (${book.lastOrdinal + 1}/${book._count.units})` : ''}`
-                    : `${book._count.units} sections`}
-                </span>
-                {(book.readUnitsCount ?? 0) > 0 && (
-                  <span className="pill-tag">
-                    {book.readUnitsCount} / {book._count.units} read
-                  </span>
-                )}
-                <span className="pill-tag">{aiSummary}</span>
-                {(book.acceptedCount ?? 0) > 0 && (
-                  <span className="pill-tag accent">{book.acceptedCount} accepted in Study</span>
-                )}
-                {bookDue > 0 && (
-                  <span className="pill-tag accent">{bookDue} review {bookDue === 1 ? 'card' : 'cards'} due</span>
-                )}
-              </div>
-            );
-          })()}
+              {book.status === 'ready' && (() => {
+                const bookDue = dueCards.filter(card => card.source?.bookId === book.id).length;
+                const run = book.latestAiRun;
+                const units = book._count.units;
+                const readCount = book.readUnitsCount ?? 0;
+                const accepted = book.acceptedCount ?? 0;
+                const scanDone = run ? run.totalChunks > 0 && run.scannedChunks >= run.totalChunks : false;
+                // Practice-directly runs make drafts without a separate ideas list; say so instead of calling them ideas.
+                const ideasLabel = !run
+                  ? ''
+                  : run.discoveriesCount > 0
+                    ? `${run.discoveriesCount} ${run.discoveriesCount === 1 ? 'idea' : 'ideas'} found`
+                    : `${run.draftsCount} practice ${run.draftsCount === 1 ? 'draft' : 'drafts'} made`;
+                return (
+                  <dl className="book-facts" aria-label="Book progress summary">
+                    <div>
+                      <dt>Reading</dt>
+                      <dd>
+                        <span>
+                          {book.lastLocation
+                            ? `${book.lastLocation}${book.lastOrdinal !== null && book.lastOrdinal !== undefined ? ` (${book.lastOrdinal + 1} of ${units})` : ''}`
+                            : `Not started · ${units} sections`}
+                        </span>
+                        {readCount > 0 && <span className="fact-note">{readCount} of {units} marked read</span>}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>AI ideas</dt>
+                      <dd>
+                        {!run ? (
+                          <span>None yet</span>
+                        ) : (
+                          <>
+                            <span>{ideasLabel}</span>
+                            <span className="fact-note">
+                              {scanDone ? 'Whole book checked' : `${run.scannedChunks} of ${run.totalChunks} parts checked`} · reported by AI
+                            </span>
+                          </>
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Study</dt>
+                      <dd>
+                        <span>{accepted} accepted {accepted === 1 ? 'idea' : 'ideas'}</span>
+                        {bookDue > 0 ? (
+                          <button type="button" className="btn-ghost" style={{ padding: 0 }} onClick={() => openBookInStudy(book.id, 'review')}>
+                            Review {bookDue} due {bookDue === 1 ? 'card' : 'cards'} <ArrowRightIcon size={13} aria-hidden="true" />
+                          </button>
+                        ) : accepted > 0 ? (
+                          <span className="fact-note">Nothing due</span>
+                        ) : null}
+                      </dd>
+                    </div>
+                  </dl>
+                );
+              })()}
 
-          {book.status === 'extracting' && (
-            <div className="calm-note" role="status">
-              <p>{book.total ? `Extracting ${book.progress} of ${book.total} pages or sections…` : 'Opening the book and locating its text…'}</p>
-              <progress className="progress-native" aria-label="Text extraction" max={book.total || 1} value={book.total ? book.progress : undefined} />
-              <p className="field-hint">You can continue studying while this runs. Keep the local server running until it finishes.</p>
-            </div>
-          )}
+              {book.status === 'extracting' && (
+                <div className="calm-note" role="status">
+                  <p>{book.total ? `Extracting ${book.progress} of ${book.total} pages or sections…` : 'Opening the book and locating its text…'}</p>
+                  <progress className="progress-native" aria-label="Text extraction" max={book.total || 1} value={book.total ? book.progress : undefined} />
+                  <p className="field-hint">You can keep studying while this runs. Leave Commonplace open until it finishes.</p>
+                </div>
+              )}
 
-          {book.status === 'failed' && (
-            <div className="error-banner" role="alert">
-              <span>{book.error} The original is retained locally; delete this entry to remove it or re-import.</span>
-            </div>
-          )}
+              {book.status === 'failed' && (
+                <div className="error-banner" role="alert" style={{ margin: 0, display: 'grid', justifyItems: 'start' }}>
+                  <span>{book.error || 'The text of this file could not be extracted.'}</span>
+                  <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void deleteBook(true)}>
+                    {busy ? 'Removing…' : 'Remove and import again'}
+                  </button>
+                </div>
+              )}
 
-          {book.status === 'ready' && (
-            <div>
-              <form onSubmit={searchBook}>
-                <label className="field-label" htmlFor="book-query">Search inside this book</label>
-                <div className="search-row">
+              {book.status === 'ready' && (
+                <section aria-labelledby="book-search-label" style={{ display: 'grid', gap: 10 }}>
+                  <label id="book-search-label" className="field-label" htmlFor="book-query" style={{ margin: 0 }}>
+                    Search inside this book
+                  </label>
                   <input
                     id="book-query"
                     className="field-input"
                     type="search"
                     value={searchQuery}
                     onChange={event => setSearchQuery(event.target.value)}
-                    minLength={2}
                     maxLength={200}
-                    placeholder="Try indexing or query planner"
-                    required
+                    placeholder="A word or phrase"
+                    aria-describedby="book-query-hint"
+                    autoComplete="off"
                   />
-                  <button type="submit" className="btn btn-secondary" disabled={busy}>
-                    {busy ? 'Searching…' : 'Search'}
-                  </button>
-                </div>
-              </form>
-
-              {searched && (
-                <div aria-live="polite" style={{ marginTop: 14 }}>
-                  <p className="field-hint">
-                    {results.length
-                      ? `${results.length} matching sections${more ? ' shown. Refine your search for more specific results.' : '.'}`
-                      : 'No matching text. Try another word or phrase.'}
+                  <p id="book-query-hint" className="field-hint" style={{ margin: 0 }} aria-live="polite">
+                    {searching
+                      ? 'Searching…'
+                      : trimmedQuery.length > 0 && trimmedQuery.length < 2
+                        ? 'Type at least 2 characters.'
+                        : searchedQuery
+                          ? results.length
+                            ? `${results.length} matching ${results.length === 1 ? 'section' : 'sections'}${more ? ' shown. Add a word to narrow it down.' : '.'} Open one to read it with the match selected, ready to save.`
+                            : 'No matches. Try another word or phrase.'
+                          : 'Results appear as you type.'}
                   </p>
-                  {results.map(hit => (
-                    <div key={hit.id} className="search-hit-row">
-                      <button type="button" className="search-hit" disabled={busy} onClick={() => openSource(hit.id)}>
-                        <strong>{hit.location}</strong>
-                        <span>{hit.snippet}</span>
-                        <span className="btn-ghost" style={{ padding: 0 }}>Inspect context →</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary search-hit-read"
-                        disabled={busy}
-                        onClick={() => openBookReader(book.id, { unitId: hit.id })}
-                      >
-                        <BookOpenIcon size={14} aria-hidden="true" />
-                        <span>Read chapter</span>
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {source && (
-                <section aria-labelledby="source-title" style={{ marginTop: 22 }}>
-                  <h3 id="source-title" style={{ fontFamily: 'var(--font-serif)', margin: '0 0 6px' }}>{source.location}</h3>
-                  <p id="selection-help" className="field-hint">
-                    Select the words you want to keep, then choose &ldquo;Use selected passage&rdquo;. With a keyboard, use Shift and the arrow keys.
-                  </p>
-                  <label className="field-label" htmlFor="source-text" style={{ marginTop: 10 }}>
-                    Source text and surrounding context
-                  </label>
-                  <textarea
-                    id="source-text"
-                    ref={sourceRef}
-                    className="source-reader-textarea"
-                    value={source.text}
-                    readOnly
-                    rows={12}
-                    aria-describedby="selection-help"
-                  />
-                  <button type="button" className="btn btn-secondary" onClick={useSelection} disabled={busy}>
-                    Use selected passage
-                  </button>
+                  {results.length > 0 && (
+                    <ul className="search-hit-list" style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
+                      {results.map(hit => (
+                        <li key={hit.id}>
+                          <button
+                            type="button"
+                            className="search-hit"
+                            onClick={() => openBookReader(book.id, { unitId: hit.id, quote: searchedQuery })}
+                          >
+                            <strong>{hit.location}</strong>
+                            <span>{hit.snippet}</span>
+                            <span className="search-hit-cue">
+                              <BookOpenIcon size={13} aria-hidden="true" /> Open in Reader
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </section>
               )}
 
-              {source && selection && (
-                <form className="calm-note" style={{ marginTop: 18 }} onSubmit={savePassage} key={`${source.id}:${selection.start}:${selection.end}`}>
-                  <h3 style={{ margin: '0 0 4px', fontFamily: 'var(--font-serif)' }}>Keep this connection</h3>
-                  <p className="field-hint">Saved to Understanding indexes. The quotation is preserved exactly as selected.</p>
-                  <label className="field-label" htmlFor="selected-quote" style={{ marginTop: 12 }}>Selected passage</label>
-                  <textarea id="selected-quote" className="source-reader-textarea" style={{ minHeight: 100 }} value={selection.quote} readOnly rows={4} />
-                  <div className="field-grid">
-                    <label className="field-label">Book title<input className="field-input" name="title" defaultValue={book.title} required maxLength={500} disabled={busy} /></label>
-                    <label className="field-label">Author<input className="field-input" name="author" defaultValue={book.author} maxLength={500} disabled={busy} /></label>
-                    <label className="field-label">Source location<input className="field-input" name="location" defaultValue={source.location} required maxLength={250} disabled={busy} /></label>
+              {['ready', 'failed'].includes(book.status) && (
+                <details className="disclosure">
+                  <summary>Edit details or delete</summary>
+                  <form onSubmit={editMetadata} key={`${book.id}:${book.title}:${book.author}`} style={{ marginTop: 14 }}>
+                    <div className="field-grid">
+                      <label className="field-label">Title<input className="field-input" name="title" defaultValue={book.title} maxLength={500} required disabled={busy} /></label>
+                      <label className="field-label">Author<input className="field-input" name="author" defaultValue={book.author} maxLength={500} disabled={busy} /></label>
+                    </div>
+                    <button type="submit" className="btn btn-secondary" disabled={busy}>Save book details</button>
+                  </form>
+                  <div style={{ marginTop: 18 }}>
+                    {!deleting ? (
+                      <button type="button" className="btn-ghost btn-ghost-danger" onClick={() => { setDeleting(true); setKeepPassages(true); }}>
+                        Delete this book…
+                      </button>
+                    ) : (
+                      <div className="calm-note">
+                        <p>Delete the original file and all extracted text for <strong>{book.title}</strong>? This can’t be undone.</p>
+                        <label className="checkbox-row">
+                          <input type="checkbox" checked={keepPassages} onChange={event => setKeepPassages(event.target.checked)} disabled={busy} />
+                          <span>Keep saved passages and their attribution</span>
+                        </label>
+                        <p className="field-hint">
+                          {keepPassages ? 'Kept passages stay readable without the surrounding book text.' : 'Saved passages from this book will also be deleted.'}
+                        </p>
+                        <div className="actions" style={{ marginTop: 12 }}>
+                          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setDeleting(false)}>Cancel</button>
+                          <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void deleteBook()}>{busy ? 'Deleting…' : 'Delete book'}</button>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <div className="actions">
-                    <button type="submit" className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save passage to concept'}</button>
-                    <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setSelection(null)}>Cancel</button>
-                  </div>
-                </form>
+                </details>
               )}
             </div>
-          )}
-
-          {['ready', 'failed'].includes(book.status) && (
-            <details className="disclosure">
-              <summary>Book details and deletion</summary>
-              <form onSubmit={editMetadata} key={`${book.id}:${book.title}:${book.author}`} style={{ marginTop: 14 }}>
-                <div className="field-grid">
-                  <label className="field-label">Title<input className="field-input" name="title" defaultValue={book.title} maxLength={500} required disabled={busy} /></label>
-                  <label className="field-label">Author<input className="field-input" name="author" defaultValue={book.author} maxLength={500} disabled={busy} /></label>
-                </div>
-                <button type="submit" className="btn btn-secondary" disabled={busy}>Save book details</button>
-              </form>
-              <div style={{ marginTop: 18 }}>
-                {!deleting ? (
-                  <button type="button" className="btn-ghost" onClick={() => { setDeleting(true); setKeepPassages(true); }}>
-                    Delete this book…
-                  </button>
-                ) : (
-                  <div className="calm-note">
-                    <p>Delete the original file and all extracted text for <strong>{book.title}</strong>?</p>
-                    <label className="checkbox-row">
-                      <input type="checkbox" checked={keepPassages} onChange={event => setKeepPassages(event.target.checked)} disabled={busy} />
-                      <span>Keep saved passages and their attribution</span>
-                    </label>
-                    <p className="field-hint">
-                      {keepPassages ? 'Kept passages remain readable without the surrounding book text.' : 'Saved passages from this book will also be deleted.'}
-                    </p>
-                    <div className="actions" style={{ marginTop: 12 }}>
-                      <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setDeleting(false)}>Cancel</button>
-                      <button type="button" className="btn" disabled={busy} onClick={deleteBook}>{busy ? 'Deleting…' : 'Delete book'}</button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </details>
-          )}
-        </section>
+          </aside>
+        </>
       )}
     </section>
   );

@@ -93,7 +93,7 @@ test('late note saves preserve newer edits, navigation state, and unload protect
   expect(await page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(false);
   await page.getByRole('button', { name: 'Mark read & try the challenge' }).click();
   await expect(page.getByRole('heading', { name: 'Which query is the strongest candidate?' })).toBeVisible();
-  await expect(page.getByRole('progressbar', { name: 'Indexing activities completed' })).toHaveAttribute('aria-valuenow', '1');
+  await expect(page.getByRole('progressbar', { name: 'Starter lesson activities completed' })).toHaveAttribute('aria-valuenow', '1');
 });
 
 test('failed practice and review saves can retry without advancing', async ({ page }) => {
@@ -140,7 +140,7 @@ test('failed practice and review saves can retry without advancing', async ({ pa
   await expect(page.getByRole('button', { name: 'Reveal answer' })).toBeFocused();
   await expect(page.locator('.flash-question')).toHaveText(cards[1].q);
   await expect(page.getByRole('alert').filter({ hasText: 'Could not' })).toHaveCount(0);
-  await expect(page.getByRole('progressbar', { name: 'Indexing activities completed' })).toHaveAttribute('aria-valuenow', '2');
+  await expect(page.getByRole('progressbar', { name: 'Starter lesson activities completed' })).toHaveAttribute('aria-valuenow', '2');
 });
 
 test('AI Workspace 2-stage tiered workflow curates discoveries, recommends Stage 2 preset, resets consent, and generates drafts', async ({ page }) => {
@@ -285,6 +285,15 @@ test('AI Workspace 2-stage tiered workflow curates discoveries, recommends Stage
     const selectedCount = discoveries.filter(item => item.selected).length;
     await route.fulfill({ json: { ok: true, selectedCount, pendingSelectedCount: selectedCount } });
   });
+  let draftStatus = 'draft';
+  const draftActions: unknown[] = [];
+  await page.route('**/api/ai/suggestions/csug0000000000001', async route => {
+    const body = route.request().postDataJSON() as { action?: string };
+    draftActions.push({ method: route.request().method(), ...body });
+    if (body.action === 'reject') draftStatus = 'rejected';
+    if (body.action === 'restore') draftStatus = 'draft';
+    await route.fulfill({ json: { ok: true } });
+  });
   await page.route('**/api/ai/runs/crun0000000000001', async route => {
     if (route.request().method() === 'POST') {
       generatedCalls.push(route.request().postDataJSON());
@@ -320,7 +329,7 @@ test('AI Workspace 2-stage tiered workflow curates discoveries, recommends Stage
               reason: 'Core mechanism explaining how indexes avoid full table scans.',
               timeSensitive: false,
               freshnessNote: 'Freshness not checked; based on the book content.',
-              status: 'draft',
+              status: draftStatus,
               title: 'Index lookup efficiency',
               question: 'What does an index help a query avoid?',
               answer: 'Scanning every row in a table.',
@@ -345,7 +354,7 @@ test('AI Workspace 2-stage tiered workflow curates discoveries, recommends Stage
   const picker = workspace.getByLabel('AI provider');
   await expect(picker).toHaveValue('gemini');
 
-  const stage1Consent = workspace.getByRole('checkbox', { name: /Send this Stage 1 discovery step/ });
+  const stage1Consent = workspace.getByRole('checkbox', { name: /Send the next .* of the book’s text/ });
   await expect(stage1Consent).toHaveAccessibleName(/Google Gemini \(gemini-3\.5-flash-lite\)/);
   await stage1Consent.check();
 
@@ -354,13 +363,13 @@ test('AI Workspace 2-stage tiered workflow curates discoveries, recommends Stage
   await expect(stage1Consent).not.toBeChecked();
   await expect(stage1Consent).toHaveAccessibleName(/Anthropic Claude \(claude-haiku-5-5\)/);
   await stage1Consent.check();
-  await workspace.getByRole('button', { name: 'Start Stage 1 discovery' }).click();
+  await workspace.getByRole('button', { name: 'Find key ideas' }).click();
   await expect.poll(() => started.length).toBe(1);
   expect(started[0]).toEqual({ bookId, consent: true, mode: 'tiered', provider: 'claude' });
 
   // Stage 1 complete: discovered ideas appear in a scannable card grid with detail drawer
   await expect(workspace.getByRole('heading', { name: 'Discovered ideas' })).toBeVisible();
-  await expect(workspace.getByText('2 of 2 ideas selected · 0 drafts ready')).toBeVisible();
+  await expect(workspace.getByText(/2 of 2 ideas selected · 0 drafts made/)).toBeVisible();
 
   // Clicking an idea box opens the right slide-over detail sheet and Esc closes it
   await workspace.getByRole('button', { name: /Index lookup efficiency/ }).click();
@@ -373,16 +382,16 @@ test('AI Workspace 2-stage tiered workflow curates discoveries, recommends Stage
   await workspace.getByRole('checkbox', { name: 'Write amplification tradeoff' }).uncheck();
   await expect.poll(() => selectionPatches.length).toBe(1);
   expect(selectionPatches[0]).toEqual({ action: 'toggle', discoveryId: 'cdisc000000000002', selected: false });
-  await expect(workspace.getByText('1 of 2 ideas selected · 0 drafts ready')).toBeVisible();
+  await expect(workspace.getByText(/1 of 2 ideas selected · 0 drafts made/)).toBeVisible();
 
   // Stage 2 preset selector & recommender sit right at the top Next Action card and reset consent
-  const stage2Preset = workspace.getByLabel('Stage 2 model preset');
+  const stage2Preset = workspace.getByLabel('Model for writing practice');
   await expect(stage2Preset).toHaveValue('balanced');
-  const stage2Consent = workspace.getByRole('checkbox', { name: /Send 1 selected idea and surrounding book context/ });
+  const stage2Consent = workspace.getByRole('checkbox', { name: /Send 1 selected idea and the surrounding book text/ });
   await expect(stage2Consent).toHaveAccessibleName(/Anthropic Claude \(claude-sonnet-5-5\)/);
   await stage2Consent.check();
 
-  await workspace.getByRole('button', { name: 'Recommend preset for this book…' }).click();
+  await workspace.getByRole('button', { name: 'Suggest a model for this book…' }).click();
   await workspace.getByRole('button', { name: 'Get recommendation' }).click();
   await expect.poll(() => recommendCalls.length).toBe(1);
   expect(recommendCalls[0]).toEqual({ bookId, provider: 'claude', consent: true });
@@ -390,21 +399,31 @@ test('AI Workspace 2-stage tiered workflow curates discoveries, recommends Stage
   await expect(stage2Preset).toHaveValue('deep');
   await expect(stage2Consent).not.toBeChecked();
   await expect(stage2Consent).toHaveAccessibleName(/Anthropic Claude \(claude-opus-5-5\)/);
-  await expect(workspace.getByRole('button', { name: 'Generate study drafts (1)' })).toBeDisabled();
+  await expect(workspace.getByRole('button', { name: 'Make practice drafts (1)' })).toBeDisabled();
 
   // Confirm Stage 2 consent and generate drafts -> auto-opens Drafts grid cleanly
   await stage2Consent.check();
-  await workspace.getByRole('button', { name: 'Generate study drafts (1)' }).click();
+  await workspace.getByRole('button', { name: 'Make practice drafts (1)' }).click();
   await expect.poll(() => generatedCalls.length).toBe(1);
   expect(generatedCalls[0]).toEqual({ action: 'generate', consent: true, provider: 'claude', preset: 'deep' });
   await expect(workspace.getByRole('tab', { name: 'Drafts (1)' })).toHaveAttribute('aria-selected', 'true');
-  await expect(workspace.getByRole('heading', { name: 'Study drafts to review' })).toBeVisible();
+  await expect(workspace.getByRole('heading', { name: 'Drafts', exact: true })).toBeVisible();
   await expect(workspace.locator('.draft-card h3')).toHaveText('Index lookup efficiency');
 
   // Clicking a draft box opens the focused Draft Review Drawer
   await workspace.locator('.draft-card .ai-grid-card-trigger').click();
   const draftDrawer = page.getByRole('dialog', { name: 'Review draft: Index lookup efficiency' });
   await expect(draftDrawer).toContainText('What does an index help a query avoid?');
+
+  // Discard sends the reject action (not an unsupported DELETE) and can be undone
+  await draftDrawer.getByRole('button', { name: 'Discard' }).click();
+  await expect.poll(() => draftActions).toEqual([{ method: 'POST', action: 'reject' }]);
+  const discardedDrawer = page.getByRole('dialog', { name: 'Review draft: Index lookup efficiency' });
+  await expect(discardedDrawer.getByRole('status')).toContainText('Discarded');
+  await discardedDrawer.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => draftActions.length).toBe(2);
+  expect(draftActions[1]).toEqual({ method: 'POST', action: 'restore' });
+  await expect(page.getByRole('dialog', { name: 'Review draft: Index lookup efficiency' }).getByRole('button', { name: /Accept practice and review material/ })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(draftDrawer).toHaveCount(0);
 
@@ -662,7 +681,7 @@ test('Study tab scopes to 1, 2, or all books across digest, chapter reader, per-
   await expect(page.getByRole('tab', { name: 'Review Queue (2)' })).toBeVisible();
 
   // Select 1 book (Philosophy of Software Design): Digest, Reader, per-book Notes, Practice, and Review scope to it
-  const readingPanel = page.getByRole('tabpanel', { name: 'Reading and notes' });
+  const readingPanel = page.getByRole('tabpanel', { name: 'Reading & Notes' });
   await scopeGroup.getByRole('button', { name: /Philosophy of Software Design/ }).click();
   await expect(readingPanel.getByRole('heading', { name: 'Philosophy of Software Design', level: 2 })).toBeVisible();
   await expect(readingPanel.getByRole('heading', { name: 'Deep modules' })).toBeVisible();
@@ -704,22 +723,22 @@ test('Study tab scopes to 1, 2, or all books across digest, chapter reader, per-
   // Chapter guide stays quietly collapsed as a pill until opened
   const guidePill = reader.locator('details.reader-guide-pill');
   await expect(guidePill).not.toHaveAttribute('open', '');
-  await guidePill.locator('summary').click();
+  await guidePill.locator('summary.reader-guide-pill-trigger').click();
   await expect(guidePill).toContainText('Central design principle for managing software complexity.');
   await expect(guidePill).toContainText('Avoid shallow wrappers');
 
   // Inline highlights wrap exact passages and open the why-it-matters callout on click
-  const essentialMark = reader.locator('button.reader-mark.mark-essential');
+  const essentialMark = reader.locator('mark.reader-mark.mark-essential');
   await expect(essentialMark).toHaveText('Deep modules hide complexity behind simple interfaces.');
   await essentialMark.click();
   await expect(reader.getByRole('region', { name: 'Reading note for Deep modules' })).toContainText('Central design principle for managing software complexity.');
 
   // Highlights can be toggled off and back on cleanly
   await reader.getByRole('button', { name: 'Highlights' }).click();
-  await expect(reader.locator('button.reader-mark')).toHaveCount(0);
+  await expect(reader.locator('mark.reader-mark')).toHaveCount(0);
   await expect(reader.locator('.book-page-prose').getByText('Deep modules hide complexity behind simple interfaces.')).toBeVisible();
   await reader.getByRole('button', { name: 'Highlights' }).click();
-  await expect(reader.locator('button.reader-mark.mark-essential')).toBeVisible();
+  await expect(reader.locator('mark.reader-mark.mark-essential')).toBeVisible();
 
   // Right slide-over Notes drawer shows the book's persistent notebook and dismisses on Esc
   await reader.getByRole('button', { name: 'Notes' }).click();
@@ -750,19 +769,25 @@ test('Study tab scopes to 1, 2, or all books across digest, chapter reader, per-
   const reviewPanel = page.getByRole('tabpanel', { name: 'Review queue' });
   await expect(reviewPanel.locator('.flash-question')).toHaveText('What makes a software module deep?');
 
-  // Deep-link from Review card ("Open in Reading") jumps directly to Chapter 4 with the passage highlight open
-  await reviewPanel.getByRole('button', { name: 'Open in Reading' }).click();
+  // Deep-link from Review card ("Read in book") jumps directly to Chapter 4 with the passage highlight open
+  await reviewPanel.getByRole('button', { name: 'Read in book' }).click();
   await expect(reader.getByRole('heading', { name: 'Chapter 4: Deep Modules', level: 1 })).toBeVisible();
   await expect(reader.getByRole('region', { name: 'Reading note for Deep modules' })).toBeVisible();
-  await reader.getByRole('button', { name: 'Study', exact: true }).click();
+  await reader.getByRole('button', { name: 'Back to Study', exact: true }).click();
   await expect(page.locator('.app-shell')).toBeVisible();
 
   // Library shows at-a-glance status pills and Continue reading as primary action
   await navigate(page, 'Library');
+  // Each book on the shelf gets its own cloth colour (no two covers share one while fewer than six books exist).
+  const cloths = await page.locator('.shelf-grid .book-cover').evaluateAll(nodes =>
+    nodes.map(node => Array.from(node.classList).find(name => name.startsWith('cloth-'))));
+  expect(cloths.length).toBeGreaterThan(1);
+  expect(new Set(cloths).size).toBe(cloths.length);
   await page.locator('.shelf-grid').getByRole('button', { name: /Philosophy of Software Design/ }).click();
   await expect(page.getByRole('button', { name: 'Continue reading' })).toBeVisible();
-  await expect(page.getByLabel('Book progress summary')).toContainText('AI scan complete · 2 ideas');
-  await expect(page.getByLabel('Book progress summary')).toContainText('1 accepted in Study');
+  await expect(page.getByLabel('Book progress summary')).toContainText('2 ideas found');
+  await expect(page.getByLabel('Book progress summary')).toContainText('1 accepted idea');
+  await page.getByRole('button', { name: 'Close book details' }).click();
   await navigate(page, 'Study');
 
   // Toggle a second book (Vibe Coding) ON -> now studying 2 of 3 books together
@@ -798,6 +823,7 @@ test('direct on-page Book Reader highlighting, mark chapters read, Quick Switche
   const savedPassages: { id: string; unitId: string; start: number; end: number; quote: string; title: string; author: string; location: string; bookId: string }[] = [];
   const bookNotes: Record<string, string> = { [bookId]: 'Initial reading notes' };
   const reviewOutcomes: { cardId: string; outcome: string }[] = [];
+  const reviewUndos: { cardId: string; previousDueAt: number | null }[] = [];
   const cardState = [
     { id: 'book-review:m1', q: 'Why do deep modules lower cognitive load?', a: 'They hide complex details behind a simple interface.', kind: 'book',
       due: true, dueAt: null as number | null, confident: false,
@@ -813,8 +839,12 @@ test('direct on-page Book Reader highlighting, mark chapters read, Quick Switche
 
   await page.route('**/api/study', async route => {
     if (route.request().method() === 'POST') {
-      const body = route.request().postDataJSON() as { type: string; bookId?: string; notes?: string; cardId?: string; outcome?: string };
-      if (body.type === 'book-notes' && body.bookId) {
+      const body = route.request().postDataJSON() as { type: string; bookId?: string; notes?: string; cardId?: string; outcome?: string; previousDueAt?: number | null };
+      if (body.type === 'review-undo' && body.cardId) {
+        reviewUndos.push({ cardId: body.cardId, previousDueAt: body.previousDueAt ?? null });
+        const target = cardState.find(c => c.id === body.cardId);
+        if (target) { target.confident = false; target.due = true; target.dueAt = body.previousDueAt ?? null; }
+      } else if (body.type === 'book-notes' && body.bookId) {
         bookNotes[body.bookId] = body.notes ?? '';
       } else if (body.type === 'review' && body.cardId && body.outcome) {
         reviewOutcomes.push({ cardId: body.cardId, outcome: body.outcome });
@@ -922,6 +952,27 @@ test('direct on-page Book Reader highlighting, mark chapters read, Quick Switche
   const reader = page.locator('[data-view="reader"]');
   await expect(reader.getByRole('heading', { name: 'Chapter 1: Nature of Complexity', level: 1 })).toBeVisible();
 
+  // Reader prose is set in the reading serif and follows the Aa text size (regression: it inherited the UI sans).
+  const proseType = () => reader.locator('.book-page-prose p.prose').first().evaluate(node => {
+    const style = getComputedStyle(node);
+    return { family: style.fontFamily, size: style.fontSize };
+  });
+  const defaultType = await proseType();
+  expect(defaultType.family).toMatch(/New York|Iowan Old Style|Charter|Georgia|serif$/);
+  expect(defaultType.family).not.toMatch(/system-ui|-apple-system|sans-serif/);
+  await reader.getByRole('button', { name: 'Reading appearance and text size' }).click();
+  await page.getByRole('button', { name: 'Large', exact: true }).click();
+  await expect.poll(async () => (await proseType()).size).toBe('20px');
+  await page.getByRole('button', { name: 'Small', exact: true }).click();
+  await expect.poll(async () => (await proseType()).size).toBe('16px');
+  await page.getByRole('button', { name: 'Medium', exact: true }).click();
+  await expect.poll(async () => (await proseType()).size).toBe(defaultType.size);
+  await page.keyboard.press('Escape');
+
+  // One navigation row: chapter turning lives only in the footer.
+  await expect(reader.getByRole('navigation', { name: 'Chapter navigation' })).toBeVisible();
+  await expect(reader.getByRole('button', { name: 'Previous chapter' })).toHaveCount(0);
+
   // 1. Direct on-page text selection shows floating toolbar -> Save passage persists exact offsets & highlights
   await page.evaluate(() => {
     const span = document.querySelector<HTMLElement>('.book-page-prose span[data-seg-start]');
@@ -946,7 +997,7 @@ test('direct on-page Book Reader highlighting, mark chapters read, Quick Switche
   await selectionToolbar.getByRole('button', { name: 'Save passage' }).click();
   await expect.poll(() => savedPassages.length).toBe(1);
   expect(savedPassages[0].quote).toBe('Complexity is anything');
-  await expect(reader.locator('button.reader-mark.mark-saved')).toHaveText('Complexity is anything');
+  await expect(reader.locator('mark.reader-mark.mark-saved')).toHaveText('Complexity is anything');
 
   // 2. Direct on-page text selection -> Add to notes opens Notes drawer with formatted quote appended
   await page.evaluate(() => {
@@ -976,11 +1027,19 @@ test('direct on-page Book Reader highlighting, mark chapters read, Quick Switche
   const markReadBtn = reader.getByRole('button', { name: 'Mark read', exact: true });
   await markReadBtn.click();
   await expect(reader.getByRole('button', { name: 'Read', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(reader.locator('.reader-read-notice')).toContainText('Marked "Chapter 1: Nature of Complexity" as read.');
+  await expect(reader.locator('.reader-read-notice').getByRole('button', { name: 'Undo' })).toBeVisible();
   await reader.getByRole('button', { name: 'Chapters' }).click();
   const chaptersDrawer = page.getByRole('dialog', { name: 'Chapters and sections' });
   await expect(chaptersDrawer).toContainText('2 sections · 1 read');
   await expect(chaptersDrawer.locator('.toc-read-mark')).toHaveCount(1);
   await page.keyboard.press('Escape');
+
+  // ←/→ turn chapters from the page
+  await page.keyboard.press('ArrowRight');
+  await expect(reader.getByRole('heading', { name: 'Chapter 2: Comments', level: 1 })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(reader.getByRole('heading', { name: 'Chapter 1: Nature of Complexity', level: 1 })).toBeVisible();
 
   // 4. Quick Switcher (Ctrl+K) opens native <dialog>, passes axe, filters chapters & destinations, and jumps cleanly
   await page.keyboard.press('Control+k');
@@ -1003,6 +1062,15 @@ test('direct on-page Book Reader highlighting, mark chapters read, Quick Switche
   await page.keyboard.press('Enter');
   await expect(switcher).toBeHidden();
 
+  // Study tabs follow the ARIA tabs keyboard model
+  const reviewTab = page.getByRole('tab', { name: /Review Queue/ });
+  await reviewTab.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('tab', { name: 'Practice' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Practice' })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(reviewTab).toHaveAttribute('aria-selected', 'true');
+
   // 5. Review Queue keyboard shortcuts: Space reveal -> 1 Review again -> Space reveal -> 2 I feel confident
   const reviewPanel = page.getByRole('tabpanel', { name: 'Review queue' });
   await expect(reviewPanel.locator('.flash-question')).toHaveText('Why do deep modules lower cognitive load?');
@@ -1022,8 +1090,16 @@ test('direct on-page Book Reader highlighting, mark chapters read, Quick Switche
   expect(reviewOutcomes[1]).toEqual({ cardId: 'book-review:m2', outcome: 'confident' });
   await expect(reviewPanel.locator('.flash-question')).toHaveText('Why do deep modules lower cognitive load?');
 
+  // Undo the last rating (Ctrl/Cmd+Z or the Undo button) restores the card and its previous schedule
+  await expect(reviewPanel.getByRole('status')).toContainText('Marked confident');
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => reviewUndos.length).toBe(1);
+  expect(reviewUndos[0]).toEqual({ cardId: 'book-review:m2', previousDueAt: null });
+  await expect(reviewPanel.locator('.flash-question')).toHaveText('What should good comments explain?');
+  await expect(reviewPanel.locator('.flash-answer')).toBeVisible();
+
   // Library reflects read chapter count cleanly
   await navigate(page, 'Library');
   await page.locator('.shelf-grid').getByRole('button', { name: /Software Design/ }).click();
-  await expect(page.getByLabel('Book progress summary')).toContainText('1 / 2 read');
+  await expect(page.getByLabel('Book progress summary')).toContainText('1 of 2 marked read');
 });

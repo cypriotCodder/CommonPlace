@@ -6,6 +6,9 @@ import { StudyPractice } from './StudyPractice';
 import { StudyReading } from './StudyReading';
 import { StudyReview } from './StudyReview';
 import { useStudy, type StudyTab } from './StudyProvider';
+import { handleTabListKeyDown } from './tabs';
+
+const studyTabIds = ['read', 'practice', 'review'] as const;
 
 export function StudyView() {
   const {
@@ -22,6 +25,7 @@ export function StudyView() {
     openBookReader,
     dueCards,
     scopedDueCards,
+    clothById,
   } = useStudy();
 
   const tabs: { id: StudyTab; label: string }[] = [
@@ -49,12 +53,20 @@ export function StudyView() {
           </h1>
 
           <div className="study-topbar-controls">
-            <div className="segmented-bar" role="tablist" aria-label="Study mode">
+            <div
+              className="segmented-bar"
+              role="tablist"
+              aria-label="Study mode"
+              onKeyDown={event => handleTabListKeyDown(event, studyTabIds, studyTab, setStudyTab)}
+            >
               {tabs.map(tab => (
                 <button
                   key={tab.id}
                   type="button"
                   role="tab"
+                  id={`study-tab-${tab.id}`}
+                  aria-controls={`study-panel-${tab.id}`}
+                  tabIndex={studyTab === tab.id ? 0 : -1}
                   className={`segmented-tab${studyTab === tab.id ? ' active' : ''}`}
                   aria-selected={studyTab === tab.id}
                   onClick={() => setStudyTab(tab.id)}
@@ -105,7 +117,7 @@ export function StudyView() {
                     title={book.author ? `${book.title} — ${book.author}` : book.title}
                     onClick={() => toggleStudyBook(book.id)}
                   >
-                    <span className={`scope-dot ${clothClass(book.id)}`} aria-hidden="true" />
+                    <span className={`scope-dot ${clothClass(book.id, clothById)}`} aria-hidden="true" />
                     <span className="scope-chip-title">{book.title}</span>
                     {bookDue > 0 && (
                       <span className="scope-chip-count" aria-label={`${bookDue} due`}>
@@ -136,13 +148,13 @@ export function StudyView() {
           </div>
         )}
 
-        <div className={studyTab === 'read' ? '' : 'is-hidden'} role="tabpanel" aria-label="Reading and notes">
+        <div id="study-panel-read" className={studyTab === 'read' ? '' : 'is-hidden'} role="tabpanel" aria-labelledby="study-tab-read">
           <StudyReading />
         </div>
-        <div className={studyTab === 'practice' ? '' : 'is-hidden'} role="tabpanel" aria-label="Practice">
+        <div id="study-panel-practice" className={studyTab === 'practice' ? '' : 'is-hidden'} role="tabpanel" aria-labelledby="study-tab-practice">
           <StudyPractice />
         </div>
-        <div className={studyTab === 'review' ? '' : 'is-hidden'} role="tabpanel" aria-label="Review queue">
+        <div id="study-panel-review" className={studyTab === 'review' ? '' : 'is-hidden'} role="tabpanel" aria-labelledby="study-tab-review">
           <StudyReview />
         </div>
       </div>
