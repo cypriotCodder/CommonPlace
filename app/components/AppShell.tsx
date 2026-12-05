@@ -97,8 +97,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           {studyBooks.length > 0 && (
             <div className="desk-card">
               <div className="desk-card-head">
-                <strong>Your books</strong>
-                <span>{studyBooks.length} ready</span>
+                <strong>Study a book</strong>
+                <span>{studyBooks.length} {studyBooks.length === 1 ? 'book' : 'books'}</span>
               </div>
               <div className="desk-book-list">
                 {studyBooks.slice(0, 4).map(book => {
@@ -136,7 +136,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <div className="progress-fill" style={{ width: `${(completedCount / 5) * 100}%` }} />
               </div>
               <button type="button" className="desk-quick-link" onClick={() => navigate('study', 'read')}>
-                Continue reading <ArrowRightIcon size={14} aria-hidden="true" />
+                Continue the lesson <ArrowRightIcon size={14} aria-hidden="true" />
               </button>
             </div>
           )}
@@ -158,7 +158,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button
               type="button"
               className="topbar-jump-btn"
-              aria-label="Open quick switcher"
+              aria-label="Jump to a book or section"
               title="Quick switcher (Cmd/Ctrl+K)"
               onClick={() => window.dispatchEvent(new Event('commonplace:open-quick-switcher'))}
             >

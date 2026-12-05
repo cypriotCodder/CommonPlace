@@ -18,6 +18,7 @@ export interface UnitGuideSummary {
   essential: number;
   useful: number;
   optional: number;
+  accepted: number;
   saved: number;
   total: number;
   hasKey: boolean;
@@ -25,9 +26,10 @@ export interface UnitGuideSummary {
 
 const priorityWeight: Record<BookGuidePriority, number> = {
   essential: 0,
-  useful: 1,
-  optional: 2,
-  saved: 3,
+  accepted: 1,
+  useful: 2,
+  optional: 3,
+  saved: 4,
 };
 
 export function summarizeGuideByUnit(items: BookGuideItem[]): Map<string, UnitGuideSummary> {
@@ -35,12 +37,12 @@ export function summarizeGuideByUnit(items: BookGuideItem[]): Map<string, UnitGu
   for (const item of items) {
     let summary = map.get(item.unitId);
     if (!summary) {
-      summary = { essential: 0, useful: 0, optional: 0, saved: 0, total: 0, hasKey: false };
+      summary = { essential: 0, useful: 0, optional: 0, accepted: 0, saved: 0, total: 0, hasKey: false };
       map.set(item.unitId, summary);
     }
     summary[item.priority]++;
     summary.total++;
-    if (item.priority === 'essential' || item.priority === 'useful' || item.priority === 'saved') {
+    if (item.priority !== 'optional') {
       summary.hasKey = true;
     }
   }
@@ -53,6 +55,7 @@ export function formatUnitImportanceLabel(summary: UnitGuideSummary | undefined)
   if (summary.essential > 0) parts.push(`${summary.essential} essential`);
   if (summary.useful > 0) parts.push(`${summary.useful} useful`);
   if (summary.optional > 0 && parts.length === 0) parts.push(`${summary.optional} optional`);
+  if (summary.accepted > 0) parts.push(`${summary.accepted} accepted`);
   if (summary.saved > 0) parts.push(`${summary.saved} saved`);
   return parts.join(' · ');
 }

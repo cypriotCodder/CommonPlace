@@ -121,6 +121,9 @@ interface StudyContextValue {
   openBookReader: (bookId?: string, target?: { unitId?: string | null; quote?: string | null }) => void;
   closeBookReader: () => void;
   syncReaderUnit: (bookId: string, unitId: string) => void;
+  /** The book every Study "Read book" control opens, and the label they all share. */
+  readTarget: LibraryBook | null;
+  readTargetLabel: string;
   dueCards: StudySnapshot['cards'];
   scopedDueCards: StudySnapshot['cards'];
   confidentCount: number;
@@ -437,6 +440,20 @@ export function StudyProvider({ children }: { children: ReactNode }) {
     );
   }
 
+  // One choice for every Study "Read book" control: the book last opened, else one already in
+  // progress, else one with accepted ideas, else the first in scope. Named when the scope holds several.
+  const readCandidates = effectiveBooksMode === 'all'
+    ? studyBooks
+    : studyBooks.filter(book => selectedBookIds.includes(book.id));
+  const readTarget = readCandidates.find(book => book.id === activeBookId)
+    ?? readCandidates.find(book => book.lastUnitId)
+    ?? readCandidates.find(book => (book.acceptedCount ?? 0) > 0)
+    ?? readCandidates[0]
+    ?? null;
+  const readTargetLabel = readTarget
+    ? `${readTarget.lastUnitId ? 'Continue reading' : 'Read book'}${readCandidates.length > 1 ? `: ${readTarget.title}` : ''}`
+    : '';
+
   const dueCards = data.cards.filter(card => card.dueAt === null || card.dueAt <= now);
   const scopedDueCards = dueCards.filter(card => matchesStudyScope(card.source?.bookId ?? null, card.kind));
   const confidentCount = data.cards.filter(card => card.kind === 'curated' && card.confident).length;
@@ -449,6 +466,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       selectAllBooks, toggleStudyBook, toggleStarter, matchesStudyScope,
       navigate, setStudyTab, setActiveBookId, openBookInWorkspace, openBookInStudy,
       readerBookId: activeReaderBookId, readerTarget, openBookReader, closeBookReader, syncReaderUnit,
+      readTarget, readTargetLabel,
       dueCards, scopedDueCards, confidentCount, completedCount, act, saveNotes, saveBookNotes,
     }}>
       {error && <div className="error-banner" role="alert">{error}</div>}

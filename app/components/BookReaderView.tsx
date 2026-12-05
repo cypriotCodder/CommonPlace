@@ -38,6 +38,7 @@ const priorityLabels: Record<BookGuidePriority, string> = {
   essential: 'Essential',
   useful: 'Useful',
   optional: 'Optional',
+  accepted: 'Accepted',
   saved: 'Saved',
 };
 
@@ -117,6 +118,8 @@ export function BookReaderView() {
   const pendingScrollHighlight = useRef<string | null>(null);
   const pendingQuoteTarget = useRef<{ bookId: string; unitId: string | null; quote: string } | null>(null);
   const pendingTextMatch = useRef<{ start: number; end: number } | null>(null);
+  // A search match selected for the learner. Until they interact, a selection cleared by a re-render is restored.
+  const heldTextMatch = useRef<{ start: number; end: number } | null>(null);
   const lastSavedPosition = useRef<string>('');
   const lastDrawerRef = useRef<'chapters' | 'notes' | null>(null);
 
@@ -241,6 +244,7 @@ export function BookReaderView() {
   const readerUnits = activeBookId ? (unitsByBook[activeBookId] ?? []) : [];
   const activeUnitId = activeBookId ? (activeUnitByBook[activeBookId] ?? readerUnits[0]?.id ?? '') : '';
   const activeGuide = activeBookId ? (guideByBook[activeBookId] ?? null) : null;
+  const hasGuideItems = (activeGuide?.items.length ?? 0) > 0;
 
   // Persist reading position in SQLite and sync URL when active chapter changes
   useEffect(() => {
@@ -290,8 +294,20 @@ export function BookReaderView() {
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
+    heldTextMatch.current = target;
     // Re-run once the prose is on the page: the match can arrive a render before the section text mounts.
   }, [textMatchNonce, unitLoading, readerUnit]);
+
+  // Any pointer or key input hands the selection back to the learner.
+  useEffect(() => {
+    const release = () => { heldTextMatch.current = null; };
+    window.addEventListener('pointerdown', release, true);
+    window.addEventListener('keydown', release, true);
+    return () => {
+      window.removeEventListener('pointerdown', release, true);
+      window.removeEventListener('keydown', release, true);
+    };
+  }, []);
 
   useEffect(() => {
     if (!activeBookId || !activeUnitId) return;
@@ -308,6 +324,7 @@ export function BookReaderView() {
     setInlineStatus('');
     setInlineError('');
     setReadError('');
+    heldTextMatch.current = null;
     bookApi<SourceUnit>(`/api/books/${activeBookId}/units/${activeUnitId}`)
       .then(unit => {
         if (!cancelled) setReaderUnit(unit);
@@ -339,6 +356,15 @@ export function BookReaderView() {
       return;
     }
     const sel = window.getSelection();
+    if ((!sel || sel.rangeCount === 0 || sel.isCollapsed) && heldTextMatch.current) {
+      const restored = rangeFromOffsets(proseRoot, heldTextMatch.current.start, heldTextMatch.current.end);
+      if (restored && sel) {
+        sel.removeAllRanges();
+        sel.addRange(restored);
+        return; // the resulting selectionchange shows the toolbar
+      }
+      heldTextMatch.current = null;
+    }
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
       if (!selectionToolbarRef.current?.contains(document.activeElement)) {
         setInlineSelection(null);
@@ -556,7 +582,7 @@ export function BookReaderView() {
         };
       });
       setReaderUnit(prev => (prev && prev.id === unitId ? { ...prev, readAt: updated.readAt } : prev));
-      const label = readerUnits.find(u => u.id === unitId)?.location ?? readerUnit?.location ?? 'chapter';
+      const label = readerUnits.find(u => u.id === unitId)?.location ?? readerUnit?.location ?? 'section';
       setReadNotice({ unitId, text: nextRead ? `Marked "${label}" as read.` : `Marked "${label}" as unread.`, canUndo: nextRead });
       booksChanged();
     } catch (err) {
@@ -689,7 +715,7 @@ export function BookReaderView() {
             onClick={() => setOpenDrawer(prev => (prev === 'chapters' ? null : 'chapters'))}
           >
             <ListBulletsIcon size={16} aria-hidden="true" />
-            <span className="reader-bar-label">Chapters</span>
+            <span className="reader-bar-label">Contents</span>
           </button>
         </div>
 
@@ -706,25 +732,25 @@ export function BookReaderView() {
           <button
             type="button"
             className="reader-bar-btn"
-            aria-label="Open quick switcher"
+            aria-label="Jump to a book or section"
             title="Quick switcher (Cmd/Ctrl+K)"
             onClick={() => window.dispatchEvent(new Event('commonplace:open-quick-switcher'))}
           >
             <MagnifyingGlassIcon size={15} aria-hidden="true" />
             <span className="reader-bar-label">Jump</span>
           </button>
-          {(activeGuide?.items.length ?? 0) > 0 && (
-            <button
-              type="button"
-              className={`reader-bar-btn${showHighlights ? ' active' : ''}`}
-              aria-pressed={showHighlights}
-              title="Show or hide highlights"
-              onClick={() => setShowHighlights(value => !value)}
-            >
-              <HighlighterIcon size={16} aria-hidden="true" />
-              <span className="reader-bar-label">Highlights</span>
-            </button>
-          )}
+          {/* Always rendered so the bar doesn't shift when the guide arrives; disabled until there is something to show. */}
+          <button
+            type="button"
+            className={`reader-bar-btn${showHighlights && hasGuideItems ? ' active' : ''}`}
+            aria-pressed={hasGuideItems ? showHighlights : undefined}
+            disabled={!hasGuideItems}
+            title={hasGuideItems ? 'Show or hide highlights' : 'No highlights in this book yet'}
+            onClick={() => setShowHighlights(value => !value)}
+          >
+            <HighlighterIcon size={16} aria-hidden="true" />
+            <span className="reader-bar-label">Highlights</span>
+          </button>
           <button
             ref={notesBtnRef}
             type="button"
@@ -769,7 +795,7 @@ export function BookReaderView() {
                 <details className="reader-guide-pill">
                   <summary className="reader-guide-pill-trigger">
                     <SparkleIcon size={14} weight="fill" aria-hidden="true" />
-                    <span>Chapter guide</span>
+                    <span>Section guide</span>
                     <span className="reader-guide-pill-meta">
                       {formatUnitImportanceLabel(activeUnitSummary)}
                     </span>
@@ -788,7 +814,7 @@ export function BookReaderView() {
                         <li className="chapter-guide-item" key={item.id}>
                           <div className="chapter-guide-item-head">
                             <span className={`guide-badge badge-${item.priority}`}>{priorityLabels[item.priority]}</span>
-                            {item.accepted && <span className="pill-tag">Accepted in Study</span>}
+                            {item.accepted && item.priority !== 'accepted' && <span className="pill-tag">Accepted in Study</span>}
                           </div>
                           <strong className="chapter-guide-item-title">{item.title}</strong>
                           <p className="chapter-guide-item-reason">{item.reason}</p>
@@ -826,7 +852,7 @@ export function BookReaderView() {
                 </div>
               ) : (
                 <div className="reader-quiet-note">
-                  <span>Find key ideas in AI Workspace to mark the important chapters and passages here.</span>
+                  <span>Find key ideas in AI Workspace to mark the important sections and passages here.</span>
                   <button type="button" className="btn-ghost" style={{ padding: 0 }} onClick={() => openBookInWorkspace(readerBook.id)}>
                     Open AI Workspace <ArrowRightIcon size={14} aria-hidden="true" />
                   </button>
@@ -1002,12 +1028,12 @@ export function BookReaderView() {
           )}
 
           {readerUnits.length > 0 && (
-            <nav className="book-page-footer" aria-label="Chapter navigation" aria-keyshortcuts="ArrowLeft ArrowRight">
+            <nav className="book-page-footer" aria-label="Section navigation" aria-keyshortcuts="ArrowLeft ArrowRight">
               {prevUnit ? (
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  disabled={unitLoading}
+                  disabled={unitsLoading || unitLoading}
                   onClick={() => goToUnit(prevUnit.id)}
                 >
                   <ArrowLeftIcon size={15} aria-hidden="true" />
@@ -1020,7 +1046,7 @@ export function BookReaderView() {
                     type="button"
                     className={`btn${nextUnit || isActiveUnitRead ? ' btn-secondary' : ''} reader-read-toggle${isActiveUnitRead ? ' is-read' : ''}`}
                     aria-pressed={isActiveUnitRead}
-                    disabled={readToggleBusy || unitLoading}
+                    disabled={readToggleBusy || unitsLoading || unitLoading}
                     onClick={() => void toggleUnitRead(activeUnitId, !isActiveUnitRead)}
                   >
                     <CheckCircleIcon size={16} weight={isActiveUnitRead ? 'fill' : 'regular'} aria-hidden="true" />
@@ -1031,7 +1057,7 @@ export function BookReaderView() {
                   <button
                     type="button"
                     className="btn"
-                    disabled={unitLoading}
+                    disabled={unitsLoading || unitLoading}
                     onClick={() => goToUnit(nextUnit.id)}
                   >
                     <span>{nextUnit.location}</span>
@@ -1131,11 +1157,11 @@ export function BookReaderView() {
           className="reader-drawer drawer-left"
           role="dialog"
           aria-modal="true"
-          aria-label="Chapters and sections"
+          aria-label="Contents"
         >
           <div className="reader-drawer-head">
             <div>
-              <h2>Chapters</h2>
+              <h2>Contents</h2>
               <p className="field-hint" style={{ margin: 0 }}>
                 {unitsLoading && readerUnits.length === 0 ? 'Loading sections…' : (
                   <>
@@ -1146,7 +1172,7 @@ export function BookReaderView() {
                 )}
               </p>
             </div>
-            <button type="button" className="reader-bar-btn" aria-label="Close chapters" onClick={() => closeDrawer(true)}>
+            <button type="button" className="reader-bar-btn" aria-label="Close contents" onClick={() => closeDrawer(true)}>
               <XIcon size={17} aria-hidden="true" />
             </button>
           </div>
@@ -1173,7 +1199,7 @@ export function BookReaderView() {
 
           {keyUnits.length > 0 && (
             <div className="reader-drawer-filter">
-              <div className="toc-filter" role="group" aria-label="Filter chapters">
+              <div className="toc-filter" role="group" aria-label="Filter sections">
                 <button
                   type="button"
                   className={`toc-filter-btn${!keyChaptersOnly ? ' active' : ''}`}
@@ -1229,6 +1255,9 @@ export function BookReaderView() {
                           )}
                           {summary.essential === 0 && summary.useful === 0 && summary.optional > 0 && (
                             <span className="toc-badge badge-optional">{summary.optional} optional</span>
+                          )}
+                          {summary.accepted > 0 && (
+                            <span className="toc-badge badge-accepted">{summary.accepted} accepted</span>
                           )}
                           {summary.saved > 0 && (
                             <span className="toc-badge badge-saved">{summary.saved} saved</span>

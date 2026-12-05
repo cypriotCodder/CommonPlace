@@ -176,7 +176,7 @@ test('all views and Apple Books themes (Light, Sepia, Dark) pass WCAG AA and sta
   });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
-  await expect(page.getByRole('link', { name: 'Skip to study content' })).toBeAttached();
+  await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeAttached();
 
   const aaButton = page.getByRole('button', { name: 'Reading appearance and text size' });
   for (const theme of ['Light', 'Sepia', 'Dark'] as const) {
@@ -206,12 +206,25 @@ test('all views and Apple Books themes (Light, Sepia, Dark) pass WCAG AA and sta
   const helpButton = page.getByRole('button', { name: 'How Commonplace works' });
   await helpButton.click();
   const help = page.getByRole('region', { name: 'How Commonplace works' });
-  await expect(help).toContainText('Key chapter');
+  await expect(help).toContainText('Key section');
   await expect(help).toContainText('Parts read');
   await accessibility(page);
   await page.keyboard.press('Escape');
   await expect(help).toHaveCount(0);
   await expect(helpButton).toBeFocused();
+
+  // On a phone the panel stays fully on screen (page overflow checks cannot see a clipped popover).
+  await page.setViewportSize({ width: 390, height: 844 });
+  await helpButton.click();
+  const box = await help.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(844);
+  await help.getByRole('button', { name: 'Close help' }).click();
+  await expect(help).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 850 });
   expect(external).toEqual([]);
 });
 
@@ -225,15 +238,26 @@ test('AI Workspace drafts require review and accepted material enters Study Prac
 
   const workspace = page.locator('[data-view="workspace"]');
   await expect(workspace.getByRole('button', { name: 'Start new book analysis' })).toBeDisabled();
-  await workspace.getByRole('checkbox', { name: /Send this step/ }).check();
+  await workspace.getByRole('checkbox', { name: /^Send the whole book/ }).check();
   await workspace.getByRole('button', { name: 'Start new book analysis' }).click();
   // A finished run with drafts waiting leads with review, not a paid re-run.
   await expect(workspace.getByRole('heading', { name: '1 draft ready to review' })).toBeVisible();
   // Re-analysis (paid) is one deliberate step away and its consent appears only then, naming the service, not a URL.
-  await expect(workspace.getByRole('checkbox', { name: /Send this step/ })).toHaveCount(0);
-  await workspace.getByRole('button', { name: 'Analyse again…' }).click();
-  await expect(workspace.getByRole('checkbox', { name: /Send this step/ })).not.toHaveAccessibleName(/https?:\/\//);
+  await expect(workspace.getByRole('checkbox', { name: /^Send the whole book/ })).toHaveCount(0);
+  const reanalyse = workspace.getByRole('button', { name: 'Analyse again…' });
+  await expect(reanalyse).toHaveAttribute('aria-expanded', 'false');
+  // Keyboard path: the toggle stays mounted, so focus stays on it after opening (Safari does not focus on click).
+  await reanalyse.focus();
+  await page.keyboard.press('Enter');
+  const cancelReanalyse = workspace.getByRole('button', { name: 'Keep this analysis' });
+  await expect(cancelReanalyse).toHaveAttribute('aria-expanded', 'true');
+  await expect(cancelReanalyse).toBeFocused();
+  const rerunConsent = workspace.getByRole('checkbox', { name: /^Send the whole book/ });
+  await expect(rerunConsent).not.toHaveAccessibleName(/https?:\/\//);
   await expect(workspace.getByRole('button', { name: 'Start new book analysis' })).toBeDisabled();
+  await expect(workspace.getByRole('button', { name: 'Start new book analysis' })).toHaveAccessibleDescription('Tick the box above to confirm what is sent.');
+  await cancelReanalyse.click();
+  await expect(rerunConsent).toHaveCount(0);
   await workspace.getByRole('button', { name: 'Review next draft' }).click();
   const reviewDrawer = page.getByRole('dialog', { name: /^Review draft:/ });
   await expect(reviewDrawer.getByText('An index helps locate matching rows.', { exact: true })).toBeVisible();

@@ -5,9 +5,10 @@ import { apiError, InputError, privateJson, requireLocal } from '../../../../../
 
 const priorityOrder: Record<BookGuidePriority, number> = {
   essential: 0,
-  useful: 1,
-  optional: 2,
-  saved: 3,
+  accepted: 1,
+  useful: 2,
+  optional: 3,
+  saved: 4,
 };
 
 function normalizePriority(value: string): BookGuidePriority {
@@ -70,8 +71,10 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
           });
         }
       } else {
+        // Practice-directly runs have no AI-reported idea list, only drafts. A draft marks the Reader only
+        // once the learner has reviewed and accepted it; pending or discarded drafts stay in AI Workspace.
         const suggestions = await db.aiSuggestion.findMany({
-          where: { runId: latestRun.id },
+          where: { runId: latestRun.id, status: 'accepted' },
           orderBy: { createdAt: 'asc' },
           take: 200,
         });
@@ -86,7 +89,8 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
             quote: item.quote,
             title: item.title,
             reason: item.reason,
-            priority: 'useful',
+            // The run never ranked these: show them as accepted, not as an invented AI tier.
+            priority: 'accepted',
             rank: index + 1,
             selected: true,
             accepted: item.status === 'accepted' && !!item.materialId,

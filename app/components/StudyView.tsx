@@ -24,6 +24,8 @@ export function StudyView() {
     toggleStudyBook,
     toggleStarter,
     openBookReader,
+    readTarget,
+    readTargetLabel,
     dueCards,
     scopedDueCards,
     clothById,
@@ -189,14 +191,14 @@ export function StudyView() {
               </div>
             )}
 
-            {studyBooks.length > 0 && (
+            {readTarget && (
               <button
                 type="button"
-                className="btn"
-                onClick={() => openBookReader()}
+                className="btn btn-secondary"
+                onClick={() => openBookReader(readTarget.id)}
               >
                 <BookOpenIcon size={16} aria-hidden="true" />
-                <span>Read book</span>
+                <span className="btn-label-truncate">{readTargetLabel}</span>
               </button>
             )}
           </div>

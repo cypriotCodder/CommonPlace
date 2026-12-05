@@ -535,9 +535,9 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
   top: calc(100% + 8px);
   right: 0;
   width: min(296px, calc(100vw - 24px));
-  background: var(--glass-bg);
-  backdrop-filter: saturate(180%) blur(24px);
-  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  /* Solid paper: these popovers sit inside the blurred top bar, where a nested backdrop-filter
+     can't reach the page, so translucent glass let the content behind read through. */
+  background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
@@ -575,11 +575,6 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
   display: grid;
   place-items: center;
 }
-.aa-size-btn[aria-pressed="true"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
-}
 
 .aa-theme-grid {
   display: grid;
@@ -600,9 +595,13 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
   gap: 8px;
   text-align: left;
 }
+/* One selected treatment for every Aa choice (size and theme), matching the Reader bar's active state. */
+.aa-size-btn[aria-pressed="true"],
 .aa-theme-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--ink);
   font-weight: 600;
 }
 
@@ -732,6 +731,8 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
   align-items: center;
   gap: 10px;
 }
+/* A nested action group may shrink, so a truncating label inside it can end in an ellipsis. */
+.actions > .actions { min-width: 0; }
 
 .pill-tag {
   display: inline-flex;
@@ -800,6 +801,21 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
   color: var(--muted);
   line-height: 1.55;
   margin: 4px 0 0;
+  text-wrap: pretty;
+}
+
+/* A button label that names a book: long titles end in an ellipsis instead of widening the toolbar. */
+.btn-label-truncate {
+  max-width: 28ch;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.btn:has(> .btn-label-truncate),
+.btn-ghost:has(> .btn-label-truncate) {
+  max-width: 100%;
+  min-width: 0;
 }
 
 .field-grid {
@@ -1606,6 +1622,8 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
   display: grid;
   gap: 16px;
 }
+/* Grid tracks size to content by default; let long labels truncate instead of widening the column. */
+.saved-passages > * { min-width: 0; }
 
 .saved-passage-card {
   margin: 0;
@@ -1754,7 +1772,7 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
   color: var(--muted);
 }
 
-.flash-question {
+.flash-card .flash-question {
   font-family: var(--font-serif);
   font-size: clamp(22px, 3.2vw, 30px);
   font-weight: 600;
@@ -1994,7 +2012,8 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
 }
 
 /* The meta row already draws a rule; the first section must not draw a second one. */
-.article-meta + .digest-section {
+.article-meta + .digest-section,
+.article-meta + .saved-passages {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
@@ -2239,6 +2258,12 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
   border: 1px solid var(--mark-optional-border);
 }
 
+.badge-accepted {
+  background: var(--accent-soft);
+  color: var(--ink);
+  border: 1px solid var(--accent);
+}
+
 .badge-saved {
   background: var(--mark-saved-bg);
   color: var(--ink);
@@ -2370,6 +2395,11 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
 .reader-mark.mark-optional {
   background: var(--mark-optional-bg);
   border-bottom-color: var(--mark-optional-border);
+}
+
+.reader-mark.mark-accepted {
+  background: var(--accent-soft);
+  border-bottom-color: var(--accent);
 }
 
 .reader-mark.mark-saved {
@@ -2524,8 +2554,13 @@ a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset:
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 
-.reader-bar-btn:hover {
+.reader-bar-btn:hover:not(:disabled) {
   background: var(--surface-subtle);
+}
+
+.reader-bar-btn:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
 }
 
 .reader-bar-btn.active {
@@ -3443,6 +3478,19 @@ dialog.quick-switcher-dialog::backdrop {
   box-shadow: var(--well-shadow), 0 0 0 3px var(--accent-soft);
 }
 
+/* The native clear button is system blue; redraw it in the theme's muted ink. */
+.quick-switcher-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+  background-color: var(--muted);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 3l10 10M13 3L3 13' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 3l10 10M13 3L3 13' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.quick-switcher-input::-webkit-search-cancel-button:hover { background-color: var(--ink); }
+
 .quick-switcher-body {
   flex: 1;
   overflow-y: auto;
@@ -3712,14 +3760,17 @@ dialog.quick-switcher-dialog::backdrop {
 
 /* Help popover and the shared How-it-works steps */
 .help-popover {
-  /* Long reading text: solid paper, not see-through glass. */
-  background: var(--surface);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
   width: min(400px, calc(100vw - 24px));
   max-height: min(70vh, 640px);
   overflow-y: auto;
   gap: 14px;
+}
+
+.help-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .help-title {
@@ -3750,6 +3801,28 @@ dialog.quick-switcher-dialog::backdrop {
   font-variant-numeric: tabular-nums;
 }
 
+/* On narrow screens the ? sits away from the edge, so the panel spans the (sticky) top bar instead of hanging
+   off the left side: the help wrapper stops being the positioning box, making the top bar the anchor. */
+@media (max-width: 720px) {
+  .topbar-actions.help-control {
+    position: static;
+  }
+  .help-popover {
+    top: calc(100% + 8px);
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: min(65dvh, 560px);
+  }
+}
+
+.ai-reanalyse-panel {
+  display: grid;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
 .empty-state .how-steps {
   max-width: 34rem;
   margin: 6px 0 8px;
@@ -3774,6 +3847,14 @@ dialog.quick-switcher-dialog::backdrop {
   color: var(--ink-reading);
 }
 
+/* Headings and <main> take programmatic focus (tabIndex=-1) so screen readers announce the new
+   view; they are not controls, so they don't draw a focus ring. */
+h1[tabindex="-1"]:focus,
+h2[tabindex="-1"]:focus,
+main[tabindex="-1"]:focus {
+  outline: none;
+}
+
 /* Placeholders use the muted ink of each theme (browser default grey fails AA on dark paper). */
 ::placeholder {
   color: var(--muted);
@@ -3787,6 +3868,8 @@ dialog.quick-switcher-dialog::backdrop {
     gap: 20px;
   }
   .notes-aside { position: static; }
+  /* Single column: a contents list after the content has nothing left to jump to. */
+  .notes-toc { display: none; }
 }
 
 @media (max-width: 900px) {

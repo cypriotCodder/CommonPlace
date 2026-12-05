@@ -30,6 +30,8 @@ export function StudyReading() {
     navigate,
     activeBookId,
     openBookReader,
+    readTarget,
+    readTargetLabel,
     openBookInWorkspace,
     act,
     completedCount,
@@ -342,9 +344,11 @@ export function StudyReading() {
                     </p>
                   </div>
                   <div className="actions">
-                    <button type="button" className="btn-ghost" onClick={() => openBookReader(scopedBooks[0].id)}>
-                      Read book <ArrowRightIcon size={14} aria-hidden="true" />
-                    </button>
+                    {readTarget && (
+                      <button type="button" className="btn-ghost" onClick={() => openBookReader(readTarget.id)}>
+                        <span className="btn-label-truncate">{readTargetLabel}</span> <ArrowRightIcon size={14} aria-hidden="true" />
+                      </button>
+                    )}
                     <button type="button" className="btn-ghost" onClick={() => navigate('library')}>
                       Search in Library <ArrowRightIcon size={14} aria-hidden="true" />
                     </button>
@@ -366,10 +370,12 @@ export function StudyReading() {
                       No saved passages or accepted ideas for {scopedBooks.length === 1 ? scopedBooks[0].title : 'these books'} yet.
                     </p>
                     <div className="actions">
-                      <button type="button" className="btn" onClick={() => openBookReader(scopedBooks[0].id)}>
-                        <BookOpenIcon size={16} aria-hidden="true" />
-                        <span>Read book</span>
-                      </button>
+                      {readTarget && (
+                        <button type="button" className="btn" onClick={() => openBookReader(readTarget.id)}>
+                          <BookOpenIcon size={16} aria-hidden="true" />
+                          <span className="btn-label-truncate">{readTargetLabel}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn btn-secondary"
@@ -547,7 +553,7 @@ export function StudyReading() {
             </div>
 
             {hasScopedBooks ? (
-              <div className="notes-card">
+              <div className="notes-card notes-toc">
                 <h3>On this page</h3>
                 <ul className="toc-list">
                   {scopedMaterials.length > 0 && <li><a href="#accepted-ideas-title">Accepted key ideas ({scopedMaterials.length})</a></li>}
@@ -556,7 +562,7 @@ export function StudyReading() {
                 </ul>
               </div>
             ) : (
-              <div className="notes-card">
+              <div className="notes-card notes-toc">
                 <h3>On this page</h3>
                 <ul className="toc-list">
                   <li><a href="#idea">The idea</a></li>

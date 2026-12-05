@@ -40,6 +40,8 @@ export function LibraryView() {
   const sheetHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const book = view === 'library' ? (books.find(item => item.id === sheetBookId) ?? null) : null;
+  const pendingDrafts = book?.latestAiRun?.pendingDraftsCount ?? 0;
+  const analysed = (book?.latestAiRun?.discoveriesCount ?? 0) > 0 || (book?.latestAiRun?.draftsCount ?? 0) > 0;
 
   useEffect(() => {
     if (activeBookId !== previousActiveBookId.current && view === 'library' && activeBookId) {
@@ -363,11 +365,13 @@ export function LibraryView() {
         <ul className="shelf-grid" aria-label="Books on your shelf">
           {visibleBooks.map(item => {
             const aiCount = item.latestAiRun?.discoveriesCount ?? 0;
+            // PDFs are read page by page (the Reader says "Page N"); other formats by section.
+            const unitNoun = item.format === 'pdf' ? 'page' : 'section';
             const statusText = item.status === 'ready'
               ? [
                   item.lastOrdinal !== null && item.lastOrdinal !== undefined
-                    ? `Section ${item.lastOrdinal + 1} of ${item._count.units}`
-                    : `${item._count.units} ${item._count.units === 1 ? 'section' : 'sections'}`,
+                    ? `${unitNoun === 'page' ? 'Page' : 'Section'} ${item.lastOrdinal + 1} of ${item._count.units}`
+                    : `${item._count.units} ${unitNoun}${item._count.units === 1 ? '' : 's'}`,
                   aiCount > 0 ? `${aiCount} ideas` : null,
                 ].filter(Boolean).join(' · ')
               : item.status === 'extracting'
@@ -450,7 +454,9 @@ export function LibraryView() {
                     </button>
                     <button type="button" className="btn-ghost" onClick={() => openBookInWorkspace(book.id)}>
                       <SparkleIcon size={14} aria-hidden="true" />
-                      <span>Find key ideas</span>
+                      <span>{pendingDrafts > 0
+                        ? `Review ${pendingDrafts} ${pendingDrafts === 1 ? 'draft' : 'drafts'}`
+                        : analysed ? 'Open in AI Workspace' : 'Find key ideas'}</span>
                     </button>
                   </div>
                 </div>

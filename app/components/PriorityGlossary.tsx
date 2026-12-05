@@ -12,6 +12,8 @@ export function PriorityGlossary() {
         <dd>Worth knowing. It supports or applies an essential idea.</dd>
         <dt><span className="guide-badge badge-optional">Optional</span></dt>
         <dd>Detail, an example, or background you can skip on a first pass.</dd>
+        <dt><span className="guide-badge badge-accepted">Accepted</span></dt>
+        <dd>A practice draft you reviewed and accepted. The AI did not rank it.</dd>
       </dl>
       <p style={{ margin: '8px 0 0' }}>The AI assigns these labels while reading the whole book. Treat them as a starting point, not a verdict.</p>
     </details>
