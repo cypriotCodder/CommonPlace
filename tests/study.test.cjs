@@ -162,6 +162,8 @@ test('study data, book imports, exact passages, backup/restore and deletion pers
     assert.equal(ai.run.status, 'completed'); assert.equal(ai.run.nextChunk, ai.run.totalChunks);
     assert.equal(ai.items.length, 1); assert.equal(await client.studyMaterial.count(), 0, 'unreviewed drafts cannot enter study');
     const draft = ai.items[0];
+    const guideFor = async () => (await (await fetch(`${origin}/api/books/${epubId}/guide`)).json()).items.filter(item => item.source === 'suggestion');
+    assert.equal((await guideFor()).length, 0, 'an unreviewed draft does not mark the Reader');
     const edits = Object.fromEntries(['title', 'question', 'answer', 'prompt', 'choices', 'correctChoice', 'explanation'].map(key => [key, draft[key]]));
     const approve = { material: edits, reviewed: true };
     assert.equal((await send(`/api/ai/suggestions/${draft.id}`, 'POST', { action: 'restore' })).status, 409, 'only discarded drafts can be restored');
@@ -171,6 +173,9 @@ test('study data, book imports, exact passages, backup/restore and deletion pers
     assert.equal((await send(`/api/ai/suggestions/${draft.id}`, 'POST', { ...approve, reviewed: false })).status, 400);
     res = await send(`/api/ai/suggestions/${draft.id}`, 'POST', approve); assert.equal(res.status, 200); const materialId = (await res.json()).materialId;
     assert.equal((await send(`/api/ai/suggestions/${draft.id}`, 'POST', approve)).status, 200); assert.equal(await client.studyMaterial.count(), 1, 'acceptance is idempotent');
+    const acceptedGuide = await guideFor();
+    assert.equal(acceptedGuide.length, 1, 'an accepted draft marks the Reader');
+    assert.equal(acceptedGuide[0].accepted, true);
     res = await send(`/api/materials/${materialId}/attempts`, 'POST', { choice: 'a' }); assert.equal(res.status, 200); assert.equal((await res.json()).correct, true);
     assert.equal(await client.practiceAttempt.count({ where: { challengeId: `book-practice:${materialId}` } }), 1);
     state = await (await fetch(`${origin}/api/study`)).json();

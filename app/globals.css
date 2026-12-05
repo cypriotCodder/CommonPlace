@@ -3722,6 +3722,13 @@ dialog.quick-switcher-dialog::backdrop {
   gap: 14px;
 }
 
+.help-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .help-title {
   margin: 0;
   font-family: var(--font-serif);
@@ -3748,6 +3755,28 @@ dialog.quick-switcher-dialog::backdrop {
 .how-steps li::marker {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* On narrow screens the ? sits away from the edge, so the panel spans the (sticky) top bar instead of hanging
+   off the left side: the help wrapper stops being the positioning box, making the top bar the anchor. */
+@media (max-width: 720px) {
+  .topbar-actions.help-control {
+    position: static;
+  }
+  .help-popover {
+    top: calc(100% + 8px);
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: min(65dvh, 560px);
+  }
+}
+
+.ai-reanalyse-panel {
+  display: grid;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 .empty-state .how-steps {

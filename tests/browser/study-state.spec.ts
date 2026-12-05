@@ -714,10 +714,10 @@ test('Study tab scopes to 1, 2, or all books across digest, chapter reader, per-
   await expect(reader.getByText(/No key ideas flagged in this section/)).toBeVisible();
 
   // Left slide-over Chapters drawer marks key chapters and filters to Key (1), Esc closes it
-  await reader.getByRole('button', { name: 'Chapters' }).click();
-  const chaptersDrawer = page.getByRole('dialog', { name: 'Chapters and sections' });
+  await reader.getByRole('button', { name: 'Contents' }).click();
+  const chaptersDrawer = page.getByRole('dialog', { name: 'Contents' });
   await expect(chaptersDrawer).toBeVisible();
-  const tocFilter = chaptersDrawer.getByRole('group', { name: 'Filter chapters' });
+  const tocFilter = chaptersDrawer.getByRole('group', { name: 'Filter sections' });
   await tocFilter.getByRole('button', { name: 'Key (1)' }).click();
   await expect(chaptersDrawer.locator('.toc-btn')).toHaveCount(1);
   await expect(chaptersDrawer.locator('.toc-btn')).toContainText('1 essential');
@@ -989,7 +989,7 @@ test('direct on-page Book Reader highlighting, mark chapters read, Quick Switche
   await page.keyboard.press('Escape');
 
   // One navigation row: chapter turning lives only in the footer.
-  await expect(reader.getByRole('navigation', { name: 'Chapter navigation' })).toBeVisible();
+  await expect(reader.getByRole('navigation', { name: 'Section navigation' })).toBeVisible();
   await expect(reader.getByRole('button', { name: 'Previous chapter' })).toHaveCount(0);
 
   // 1. Direct on-page text selection shows floating toolbar -> Save passage persists exact offsets & highlights
@@ -1052,8 +1052,8 @@ test('direct on-page Book Reader highlighting, mark chapters read, Quick Switche
   await expect(reader.getByRole('button', { name: 'Read', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(reader.locator('.reader-read-notice')).toContainText('Marked "Chapter 1: Nature of Complexity" as read.');
   await expect(reader.locator('.reader-read-notice').getByRole('button', { name: 'Undo' })).toBeVisible();
-  await reader.getByRole('button', { name: 'Chapters' }).click();
-  const chaptersDrawer = page.getByRole('dialog', { name: 'Chapters and sections' });
+  await reader.getByRole('button', { name: 'Contents' }).click();
+  const chaptersDrawer = page.getByRole('dialog', { name: 'Contents' });
   await expect(chaptersDrawer).toContainText('2 sections · 1 read');
   await expect(chaptersDrawer.locator('.toc-read-mark')).toHaveCount(1);
   await page.keyboard.press('Escape');
@@ -1068,7 +1068,7 @@ test('direct on-page Book Reader highlighting, mark chapters read, Quick Switche
   await page.keyboard.press('Control+k');
   const switcher = page.getByRole('dialog', { name: 'Quick switcher' });
   await expect(switcher).toBeVisible();
-  const switcherInput = switcher.getByRole('searchbox', { name: /Jump to book, chapter, or destination/ });
+  const switcherInput = switcher.getByRole('searchbox', { name: /Jump to book, section, or destination/ });
   await expect(switcherInput).toBeFocused();
   const switcherAxe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
   expect(switcherAxe.violations).toEqual([]);

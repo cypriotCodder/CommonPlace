@@ -213,7 +213,7 @@ function DraftReviewDrawer({
               <span>Read in book</span>
             </button>
             <button type="button" className="btn-ghost" style={{ padding: 0 }} disabled={loadingContext} onClick={toggleContext}>
-              {loadingContext ? 'Loading…' : contextUnit ? 'Hide chapter text' : 'Inspect chapter text'}
+              {loadingContext ? 'Loading…' : contextUnit ? 'Hide section text' : 'Inspect section text'}
             </button>
           </div>
           {contextUnit && (
@@ -223,7 +223,7 @@ function DraftReviewDrawer({
               value={contextUnit.text}
               readOnly
               rows={6}
-              aria-label={`Chapter text for ${draft.title}`}
+              aria-label={`Section text for ${draft.title}`}
             />
           )}
         </section>
@@ -461,7 +461,7 @@ function IdeaDetailDrawer({
               <span>Read in book</span>
             </button>
             <button type="button" className="btn-ghost" style={{ padding: 0 }} disabled={loadingContext} onClick={toggleContext}>
-              {loadingContext ? 'Loading…' : contextUnit ? 'Hide chapter text' : 'Inspect chapter text'}
+              {loadingContext ? 'Loading…' : contextUnit ? 'Hide section text' : 'Inspect section text'}
             </button>
           </div>
           {contextError && <div className="error-banner" role="alert" style={{ marginTop: 8 }}>{contextError}</div>}
@@ -472,7 +472,7 @@ function IdeaDetailDrawer({
               value={contextUnit.text}
               readOnly
               rows={7}
-              aria-label={`Chapter text for ${discovery.title}`}
+              aria-label={`Section text for ${discovery.title}`}
             />
           )}
         </section>
@@ -815,6 +815,13 @@ export function AiWorkspaceView() {
     : '';
 
   const reviewFirst = pendingDraftsCount > 0 && !running && !canContinueSingle;
+  // A finished run (or one with drafts waiting) puts its paid re-run behind an explicit "Analyse again…" step.
+  const gateRerun = (reviewFirst || page?.run.status === 'completed') && !running && !canContinueSingle;
+  const singleSendScope = page && canContinueSingle
+    ? `the remaining ${page.run.totalChunks - page.run.nextChunk} of ${page.run.totalChunks} parts of the book`
+    : preview
+      ? `the whole book (${preview.totalChunks} ${preview.totalChunks === 1 ? 'part' : 'parts'}, about ${preview.totalCalls} ${preview.totalCalls === 1 ? 'request' : 'requests'})`
+      : 'the book’s text';
 
   // Decide which single clear Next Action mode sits at the top
   const topActionMode: 'scan' | 'running' | 'paused' | 'generate' | 'review' | 'single' = !showTieredControls
@@ -1317,76 +1324,116 @@ export function AiWorkspaceView() {
                   <progress className="progress-native" max={page.run.totalChunks || 1} value={page.run.nextChunk} aria-label="Book analysis progress" />
                 )}
 
-                {reviewFirst && !reanalyseOpen ? null : (
-                <label className="checkbox-row" htmlFor="ai-stage1-consent">
-                  <input
-                    id="ai-stage1-consent"
-                    type="checkbox"
-                    checked={stage1Consent}
-                    onChange={event => setStage1Consent(event.target.checked)}
-                    disabled={busy || running || recommending}
-                  />
-                  <span>
-                    {activeProvider.id === 'n8n'
-                      ? `Send this step’s book text and attribution to your n8n workflow, which passes it to ${activeLabel}. Provider charges may apply.`
-                      : `Send this step’s book text and attribution to ${activeLabel}. Provider charges may apply.`}
-                  </span>
-                </label>
-                )}
-
-                <div className="actions">
-                  {pendingDraftsCount > 0 && !running && (
+                {(() => {
+                  const consent = (
+                    <label className="checkbox-row" htmlFor="ai-stage1-consent">
+                      <input
+                        id="ai-stage1-consent"
+                        type="checkbox"
+                        checked={stage1Consent}
+                        onChange={event => setStage1Consent(event.target.checked)}
+                        disabled={busy || running || recommending}
+                      />
+                      <span>
+                        {activeProvider.id === 'n8n'
+                          ? `Send ${singleSendScope} with its title and author to your n8n workflow, which passes it to ${activeLabel}. Provider charges may apply.`
+                          : `Send ${singleSendScope} with its title and author to ${activeLabel}. Provider charges may apply.`}
+                      </span>
+                    </label>
+                  );
+                  const consentReason = !stage1Consent && !busy && !running && (
+                    <p id="ai-stage1-reason" className="field-hint" style={{ margin: 0 }}>Tick the box above to confirm what is sent.</p>
+                  );
+                  const startButton = (
                     <button
                       type="button"
-                      className="btn"
-                      onClick={() => {
-                        const firstPending = drafts.find(item => item.status === 'draft');
-                        if (firstPending) setActiveDraftId(firstPending.id);
-                      }}
-                    >
-                      <span>Review next draft</span>
-                      <ArrowRightIcon size={15} aria-hidden="true" />
-                    </button>
-                  )}
-                  {canContinueSingle && (
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={!stage1Consent || busy || recommending}
-                      onClick={() => runAction('continue')}
-                    >
-                      <PlayIcon size={15} weight="fill" aria-hidden="true" />
-                      <span>{busy ? 'Working…' : 'Continue analysis'}</span>
-                    </button>
-                  )}
-                  {reviewFirst && !reanalyseOpen ? (
-                    // Drafts are waiting: re-running a paid analysis stays one deliberate step away.
-                    <button
-                      type="button"
-                      className="btn-ghost run-start-over"
-                      aria-expanded={false}
-                      onClick={() => setReanalyseOpen(true)}
-                    >
-                      Analyse again…
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className={canContinueSingle ? 'btn-ghost run-start-over' : reviewFirst ? 'btn btn-secondary' : 'btn'}
+                      className={canContinueSingle ? 'btn-ghost run-start-over' : gateRerun ? 'btn btn-secondary' : 'btn'}
                       disabled={!stage1Consent || busy || running || recommending}
+                      aria-describedby={!stage1Consent ? 'ai-stage1-reason' : undefined}
                       onClick={() => runAction('start')}
                     >
                       {!canContinueSingle && <PlayIcon size={15} weight="fill" aria-hidden="true" />}
                       <span>{busy && !canContinueSingle ? 'Working…' : canContinueSingle ? 'Start over from the beginning' : 'Start new book analysis'}</span>
                     </button>
-                  )}
-                  {running && (
-                    <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => runAction('pause')}>
-                      <PauseIcon size={15} aria-hidden="true" />
-                      <span>Pause analysis</span>
-                    </button>
-                  )}
-                </div>
+                  );
+
+                  if (gateRerun) {
+                    return (
+                      <>
+                        <div className="actions">
+                          {pendingDraftsCount > 0 ? (
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() => {
+                                const firstPending = drafts.find(item => item.status === 'draft');
+                                if (firstPending) setActiveDraftId(firstPending.id);
+                              }}
+                            >
+                              <span>Review next draft</span>
+                              <ArrowRightIcon size={15} aria-hidden="true" />
+                            </button>
+                          ) : acceptedDraftsCount > 0 ? (
+                            <button type="button" className="btn" onClick={() => openBookInStudy(book.id, 'practice')}>
+                              <span>Study this book</span>
+                              <ArrowRightIcon size={15} aria-hidden="true" />
+                            </button>
+                          ) : (
+                            <button type="button" className="btn" onClick={() => openBookReader(book.id)}>
+                              <span>Read book</span>
+                              <ArrowRightIcon size={15} aria-hidden="true" />
+                            </button>
+                          )}
+                          {/* Stays mounted so focus is kept, and toggles both ways. */}
+                          <button
+                            type="button"
+                            className="btn-ghost run-start-over"
+                            aria-expanded={reanalyseOpen}
+                            aria-controls="ai-reanalyse-panel"
+                            onClick={() => setReanalyseOpen(value => !value)}
+                          >
+                            {reanalyseOpen ? 'Cancel analysing again' : 'Analyse again…'}
+                          </button>
+                        </div>
+                        {reanalyseOpen && (
+                          <div id="ai-reanalyse-panel" className="ai-reanalyse-panel">
+                            {consent}
+                            <div className="actions">{startButton}</div>
+                            {consentReason}
+                          </div>
+                        )}
+                      </>
+                    );
+                  }
+
+                  return (
+                    <>
+                      {consent}
+                      <div className="actions">
+                        {canContinueSingle && (
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={!stage1Consent || busy || recommending}
+                            aria-describedby={!stage1Consent ? 'ai-stage1-reason' : undefined}
+                            onClick={() => runAction('continue')}
+                          >
+                            <PlayIcon size={15} weight="fill" aria-hidden="true" />
+                            <span>{busy ? 'Working…' : 'Continue analysis'}</span>
+                          </button>
+                        )}
+                        {!running && startButton}
+                        {running && (
+                          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => runAction('pause')}>
+                            <PauseIcon size={15} aria-hidden="true" />
+                            <span>Pause analysis</span>
+                          </button>
+                        )}
+                      </div>
+                      {consentReason}
+                    </>
+                  );
+                })()}
               </div>
             )}
           </div>

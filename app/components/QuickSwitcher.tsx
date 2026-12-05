@@ -16,7 +16,7 @@ import { describeOtherDue } from './due-copy';
 
 interface SwitcherItem {
   id: string;
-  group: 'Chapters' | 'Books' | 'Destinations';
+  group: 'Sections' | 'Books' | 'Destinations';
   label: string;
   meta?: string;
   keywords: string;
@@ -145,7 +145,7 @@ export function QuickSwitcher() {
       for (const unit of chapterUnits.units) {
         items.push({
           id: `chapter:${chapterBook.id}:${unit.id}`,
-          group: 'Chapters',
+          group: 'Sections',
           label: unit.location,
           meta: `${chapterBook.title} · Section ${unit.ordinal + 1}${unit.readAt ? ' · Read' : ''}`,
           keywords: `${unit.location} ${chapterBook.title} chapter section ${unit.ordinal + 1} ${unit.readAt ? 'read' : 'unread'}`,
@@ -257,14 +257,19 @@ export function QuickSwitcher() {
     const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (terms.length === 0) {
       // When empty, show destinations + books + up to 8 chapters from active book
-      const chapters = allItems.filter(item => item.group === 'Chapters').slice(0, 8);
-      const rest = allItems.filter(item => item.group !== 'Chapters');
-      return [...rest.filter(item => item.group === 'Destinations'), ...rest.filter(item => item.group === 'Books'), ...chapters];
+      const sections = allItems.filter(item => item.group === 'Sections').slice(0, 8);
+      const rest = allItems.filter(item => item.group !== 'Sections');
+      return [...rest.filter(item => item.group === 'Destinations'), ...rest.filter(item => item.group === 'Books'), ...sections];
     }
-    return allItems.filter(item => {
-      const hay = `${item.label} ${item.meta ?? ''} ${item.keywords}`.toLowerCase();
-      return terms.every(term => hay.includes(term));
-    }).slice(0, 30);
+    // Same group order as the empty list: destinations, then books, then sections.
+    const groupOrder: Record<SwitcherItem['group'], number> = { Destinations: 0, Books: 1, Sections: 2 };
+    return allItems
+      .filter(item => {
+        const hay = `${item.label} ${item.meta ?? ''} ${item.keywords}`.toLowerCase();
+        return terms.every(term => hay.includes(term));
+      })
+      .sort((a, b) => groupOrder[a.group] - groupOrder[b.group])
+      .slice(0, 30);
   }, [allItems, query]);
 
   // Results stay in one flat keyboard order; consecutive items of the same kind share a section heading.
@@ -329,14 +334,14 @@ export function QuickSwitcher() {
           <div className="quick-switcher-search-wrap">
             <MagnifyingGlassIcon size={16} aria-hidden="true" className="quick-switcher-search-icon" />
             <label htmlFor="quick-switcher-input" className="visually-hidden">
-              Jump to book, chapter, or destination
+              Jump to book, section, or destination
             </label>
             <input
               ref={inputRef}
               id="quick-switcher-input"
               type="search"
               className="quick-switcher-input"
-              placeholder="Find a book, chapter, or view…"
+              placeholder="Find a book, section, or view…"
               value={query}
               autoFocus
               onChange={event => {

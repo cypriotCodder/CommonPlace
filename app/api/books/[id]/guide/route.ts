@@ -70,8 +70,10 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
           });
         }
       } else {
+        // Practice-directly runs have no AI-reported idea list, only drafts. A draft marks the Reader only
+        // once the learner has reviewed and accepted it; pending or discarded drafts stay in AI Workspace.
         const suggestions = await db.aiSuggestion.findMany({
-          where: { runId: latestRun.id },
+          where: { runId: latestRun.id, status: 'accepted' },
           orderBy: { createdAt: 'asc' },
           take: 200,
         });
