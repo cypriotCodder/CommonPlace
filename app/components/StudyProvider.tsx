@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { LibraryBook } from '../../lib/book-types';
+import { assignCloths } from './book-api';
 import type { StudyAction, StudySnapshot } from '../../lib/study-types';
 
 export const viewLabels = { library: 'Library', workspace: 'AI Workspace', study: 'Study' } as const;
@@ -101,6 +102,7 @@ interface StudyContextValue {
   activeBookId: string | null;
   navigation: number;
   studyBooks: LibraryBook[];
+  clothById: ReadonlyMap<string, string>;
   studyBooksLoaded: boolean;
   booksMode: StudyBooksMode;
   selectedBookIds: string[];
@@ -246,6 +248,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   }, [enqueue, loadBooks]);
 
   const studyBooks = useMemo(() => books.filter(book => book.status === 'ready'), [books]);
+  const clothById = useMemo(() => assignCloths(books.map(book => book.id)), [books]);
   const readyIds = useMemo(() => new Set(studyBooks.map(book => book.id)), [studyBooks]);
   const selectedBookIds = useMemo(
     () => (studyBooksLoaded ? rawSelectedBookIds.filter(id => readyIds.has(id)) : rawSelectedBookIds),
@@ -388,8 +391,8 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       : (selectedBookIds[0] ?? studyBooks[0]?.id ?? null);
     if (!targetId) return;
     historyMode.current = 'push';
+    // Keep `view` as the destination the reader was opened from, so closing returns there.
     setActiveBookId(targetId);
-    setView('study');
     setReaderBookId(targetId);
     setReaderUnitId(target?.unitId ?? null);
     setReaderTarget({
@@ -442,7 +445,7 @@ export function StudyProvider({ children }: { children: ReactNode }) {
   return (
     <StudyContext.Provider value={{
       data, view, studyTab, activeBookId, navigation,
-      studyBooks, studyBooksLoaded, booksMode: effectiveBooksMode, selectedBookIds, includeStarter,
+      studyBooks, studyBooksLoaded, clothById, booksMode: effectiveBooksMode, selectedBookIds, includeStarter,
       selectAllBooks, toggleStudyBook, toggleStarter, matchesStudyScope,
       navigate, setStudyTab, setActiveBookId, openBookInWorkspace, openBookInStudy,
       readerBookId: activeReaderBookId, readerTarget, openBookReader, closeBookReader, syncReaderUnit,

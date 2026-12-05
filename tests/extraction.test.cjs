@@ -10,7 +10,7 @@ test('PDF extraction keeps page locations and metadata', async () => {
   const result = await extractBook(await fixture('indexes.pdf'), 'pdf', (current, total) => progress.push([current, total]));
   assert.equal(result.title, 'A small guide to indexes');
   assert.equal(result.author, 'Commonplace fixtures');
-  assert.deepEqual(result.units.map(unit => unit.location), ['PDF page 1', 'PDF page 2']);
+  assert.deepEqual(result.units.map(unit => unit.location), ['Page 1', 'Page 2']);
   assert.equal(result.units[0].text, 'An index helps locate matching rows.');
   assert.deepEqual(progress, [[1, 2], [2, 2]]);
 });

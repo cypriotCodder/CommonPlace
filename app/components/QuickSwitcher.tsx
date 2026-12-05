@@ -12,6 +12,7 @@ import {
 import type { BookUnitSummary } from '../../lib/book-types';
 import { bookApi } from './book-api';
 import { useStudy } from './StudyProvider';
+import { describeOtherDue } from './due-copy';
 
 interface SwitcherItem {
   id: string;
@@ -30,6 +31,7 @@ export function QuickSwitcher() {
     readerBookId,
     dueCards,
     scopedDueCards,
+    includeStarter,
     navigate,
     openBookReader,
     openBookInStudy,
@@ -38,7 +40,7 @@ export function QuickSwitcher() {
 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -206,7 +208,13 @@ export function QuickSwitcher() {
         id: 'dest:study-review',
         group: 'Destinations',
         label: 'Study · Review Queue',
-        meta: `${scopedDueCards.length} due here · ${dueCards.length} total`,
+        meta: [
+          `${scopedDueCards.length} due`,
+          describeOtherDue(
+            dueCards.length - scopedDueCards.length,
+            includeStarter ? 0 : dueCards.filter(card => card.kind === 'curated').length,
+          ),
+        ].filter(Boolean).join(' · '),
         keywords: 'study review queue flashcards spaced repetition',
         icon: 'book',
         run: () => navigate('study', 'review'),
@@ -235,12 +243,13 @@ export function QuickSwitcher() {
   }, [
     chapterBook,
     chapterUnits,
-    dueCards.length,
+    dueCards,
     navigate,
     openBookInStudy,
     openBookInWorkspace,
     openBookReader,
     scopedDueCards.length,
+    includeStarter,
     studyBooks,
   ]);
 
@@ -257,6 +266,17 @@ export function QuickSwitcher() {
       return terms.every(term => hay.includes(term));
     }).slice(0, 30);
   }, [allItems, query]);
+
+  // Results stay in one flat keyboard order; consecutive items of the same kind share a section heading.
+  const groupedItems = useMemo(() => {
+    const sections: { group: SwitcherItem['group']; items: { item: SwitcherItem; idx: number }[] }[] = [];
+    filteredItems.forEach((item, idx) => {
+      const last = sections[sections.length - 1];
+      if (last && last.group === item.group) last.items.push({ item, idx });
+      else sections.push({ group: item.group, items: [{ item, idx }] });
+    });
+    return sections;
+  }, [filteredItems]);
 
   const safeActiveIndex = filteredItems.length === 0 ? 0 : Math.min(activeIndex, filteredItems.length - 1);
 
@@ -316,7 +336,7 @@ export function QuickSwitcher() {
               id="quick-switcher-input"
               type="search"
               className="quick-switcher-input"
-              placeholder="Jump to a book, chapter, or destination…"
+              placeholder="Find a book, chapter, or view…"
               value={query}
               autoFocus
               onChange={event => {
@@ -334,32 +354,38 @@ export function QuickSwitcher() {
               No matches for &ldquo;{query.trim()}&rdquo;.
             </p>
           ) : (
-            <ul ref={listRef} className="quick-switcher-list" aria-label="Matching destinations">
-              {filteredItems.map((item, idx) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    data-switcher-idx={idx}
-                    className={`quick-switcher-item${idx === safeActiveIndex ? ' active' : ''}`}
-                    onMouseEnter={() => setActiveIndex(idx)}
-                    onClick={() => executeItem(item)}
-                  >
-                    <span className="quick-switcher-item-icon" aria-hidden="true">
-                      {item.icon === 'library' && <BooksIcon size={16} />}
-                      {item.icon === 'workspace' && <SparkleIcon size={16} />}
-                      {item.icon === 'book' && <BookOpenIcon size={16} />}
-                      {item.icon === 'chapter' && <BookOpenIcon size={15} />}
-                      {item.icon === 'chapter-read' && <CheckCircleIcon size={16} weight="fill" />}
-                    </span>
-                    <span className="quick-switcher-item-main">
-                      <span className="quick-switcher-item-label">{item.label}</span>
-                      {item.meta && <span className="quick-switcher-item-meta">{item.meta}</span>}
-                    </span>
-                    <span className="quick-switcher-item-group">{item.group}</span>
-                  </button>
-                </li>
+            <div ref={listRef} className="quick-switcher-groups">
+              {groupedItems.map(section => (
+                <div key={section.group} className="quick-switcher-group">
+                  <p className="quick-switcher-heading" id={`switcher-group-${section.group}`}>{section.group}</p>
+                  <ul className="quick-switcher-list" aria-labelledby={`switcher-group-${section.group}`}>
+                    {section.items.map(({ item, idx }) => (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          data-switcher-idx={idx}
+                          className={`quick-switcher-item${idx === safeActiveIndex ? ' active' : ''}`}
+                          onMouseEnter={() => setActiveIndex(idx)}
+                          onClick={() => executeItem(item)}
+                        >
+                          <span className="quick-switcher-item-icon" aria-hidden="true">
+                            {item.icon === 'library' && <BooksIcon size={16} />}
+                            {item.icon === 'workspace' && <SparkleIcon size={16} />}
+                            {item.icon === 'book' && <BookOpenIcon size={16} />}
+                            {item.icon === 'chapter' && <BookOpenIcon size={15} />}
+                            {item.icon === 'chapter-read' && <CheckCircleIcon size={16} weight="fill" />}
+                          </span>
+                          <span className="quick-switcher-item-main">
+                            <span className="quick-switcher-item-label">{item.label}</span>
+                            {item.meta && <span className="quick-switcher-item-meta">{item.meta}</span>}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ))}
-            </ul>
+            </div>
           )}
         </div>
 

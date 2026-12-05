@@ -3,6 +3,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { BookOpenIcon, BooksIcon, MagnifyingGlassIcon, SparkleIcon, ArrowRightIcon } from '@phosphor-icons/react';
 import { AppearanceControl } from './AppearanceControl';
+import { HelpControl } from './HowItWorks';
 import { BookReaderView } from './BookReaderView';
 import { QuickSwitcher } from './QuickSwitcher';
 import { clothClass } from './book-api';
@@ -33,10 +34,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     openBookInStudy,
     readerBookId,
     dueCards,
-    scopedDueCards,
     completedCount,
+    clothById,
   } = useStudy();
   const contentRef = useRef<HTMLDivElement>(null);
+  // The badge counts what Study can show: starter-lesson cards only while the starter is included.
+  const visibleDueCount = dueCards.filter(card => card.kind !== 'curated' || includeStarter).length;
 
   useEffect(() => {
     if (readerBookId) return;
@@ -80,7 +83,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <NavIcon id={item.id} />
               <span>{item.label}</span>
-              {item.id === 'study' && <span className="nav-badge" aria-label={`${dueCards.length} due`}>{dueCards.length}</span>}
+              {item.id === 'study' && visibleDueCount > 0 && (
+                <span className="nav-badge" title={`${visibleDueCount} review ${visibleDueCount === 1 ? 'card' : 'cards'} due`}>
+                  <span className="sr-only">, </span>{visibleDueCount}<span className="sr-only"> due for review</span>
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -103,7 +110,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       className={`desk-book-btn${focused ? ' active' : ''}`}
                       onClick={() => openBookInStudy(book.id, 'read')}
                     >
-                      <span className={`scope-dot ${clothClass(book.id)}`} aria-hidden="true" />
+                      <span className={`scope-dot ${clothClass(book.id, clothById)}`} aria-hidden="true" />
                       <span className="desk-book-title">{book.title}</span>
                     </button>
                   );
@@ -115,13 +122,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           {includeStarter && (
             <div className="desk-card">
               <div className="desk-card-head">
-                <strong>Database indexing</strong>
+                <strong>Starter lesson</strong>
                 <span>{completedCount} / 5</span>
               </div>
               <div
                 className="progress-track"
                 role="progressbar"
-                aria-label="Indexing activities completed"
+                aria-label="Starter lesson activities completed"
                 aria-valuemin={0}
                 aria-valuemax={5}
                 aria-valuenow={completedCount}
@@ -134,19 +141,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           )}
 
-          <div className="desk-card">
-            <div className="desk-card-head">
-              <strong>Review queue</strong>
-              <span>{scopedDueCards.length} {scopedDueCards.length === 1 ? 'card' : 'cards'} due</span>
-            </div>
-            <button type="button" className="desk-quick-link" onClick={() => navigate('study', 'review')}>
-              Open review queue <ArrowRightIcon size={14} aria-hidden="true" />
-            </button>
-          </div>
         </div>
 
         <div className="sidebar-foot">
-          Local &amp; private · Stored in SQLite
+          Private · saved only on this computer
         </div>
       </aside>
 
@@ -168,6 +166,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span className="topbar-jump-label">Jump</span>
               <kbd className="kbd-hint topbar-jump-kbd" aria-hidden="true">⌘K</kbd>
             </button>
+            <HelpControl />
             <AppearanceControl />
           </div>
         </header>

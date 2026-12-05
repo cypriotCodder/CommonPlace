@@ -155,6 +155,32 @@ export function resolveDomRangeOffsets(proseRoot: HTMLElement, range: Range, sou
   return trimSelectionOffsets(sourceText, rawStart, rawEnd);
 }
 
+/** Inverse of resolveDomRangeOffsets: build a DOM Range for source-text offsets in rendered prose segments. */
+export function rangeFromOffsets(proseRoot: HTMLElement, start: number, end: number): Range | null {
+  if (end <= start) return null;
+  const segments = Array.from(proseRoot.querySelectorAll<HTMLElement>('[data-seg-start][data-seg-end]'))
+    .filter(el => !el.closest('.highlight-inspector'));
+  const locate = (offset: number, preferEnd: boolean): { node: Node; offset: number } | null => {
+    for (const el of segments) {
+      const segStart = Number(el.dataset.segStart);
+      const segEnd = Number(el.dataset.segEnd);
+      const inside = preferEnd ? offset > segStart && offset <= segEnd : offset >= segStart && offset < segEnd;
+      if (!inside) continue;
+      const text = el.firstChild;
+      if (!text || text.nodeType !== 3) return null;
+      return { node: text, offset: Math.min(offset - segStart, text.textContent?.length ?? 0) };
+    }
+    return null;
+  };
+  const from = locate(start, false);
+  const to = locate(end, true);
+  if (!from || !to) return null;
+  const range = proseRoot.ownerDocument.createRange();
+  range.setStart(from.node, from.offset);
+  range.setEnd(to.node, to.offset);
+  return range;
+}
+
 export function appendQuoteToNotes(existing: string, quote: string, location: string): string {
   const block = `> ${quote.trim().replace(/\r?\n/g, '\n> ')}\n— ${location}`;
   const trimmed = existing.trimEnd();

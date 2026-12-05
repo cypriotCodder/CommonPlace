@@ -60,6 +60,16 @@ test('study data, book imports, exact passages, backup/restore and deletion pers
     assert.equal(await client.practiceAttempt.count(), 1);
     res = await post({ type: 'review', cardId: 'index-vs-scan', outcome: 'again' }); state = await res.json();
     assert.equal(state.cards[1].due, true);
+    const dueBeforeConfident = state.cards[1].dueAt;
+    res = await post({ type: 'review', cardId: 'index-vs-scan', outcome: 'confident' }); state = await res.json();
+    assert.equal(state.cards[1].due, false);
+    assert.equal(await client.reviewEvent.count({ where: { cardId: 'index-vs-scan' } }), 2);
+    res = await post({ type: 'review-undo', cardId: 'index-vs-scan', previousDueAt: dueBeforeConfident }); state = await res.json();
+    assert.equal(res.status, 200); assert.equal(state.cards[1].due, true, 'undo restores the previous schedule');
+    assert.equal(state.cards[1].confident, false, 'undo removes the confident rating');
+    assert.equal(await client.reviewEvent.count({ where: { cardId: 'index-vs-scan' } }), 1);
+    await client.reviewEvent.updateMany({ where: { cardId: 'index-vs-scan' }, data: { createdAt: new Date(Date.now() - 11 * 60_000) } });
+    assert.equal((await post({ type: 'review-undo', cardId: 'index-vs-scan', previousDueAt: null })).status, 409, 'old ratings cannot be undone');
     res = await post({ type: 'review', cardId: 'index-vs-scan', outcome: 'confident' }); state = await res.json();
     assert.equal(state.cards[1].due, false);
     assert.equal(await client.reviewEvent.count({ where: { cardId: 'index-vs-scan' } }), 2);
@@ -154,6 +164,10 @@ test('study data, book imports, exact passages, backup/restore and deletion pers
     const draft = ai.items[0];
     const edits = Object.fromEntries(['title', 'question', 'answer', 'prompt', 'choices', 'correctChoice', 'explanation'].map(key => [key, draft[key]]));
     const approve = { material: edits, reviewed: true };
+    assert.equal((await send(`/api/ai/suggestions/${draft.id}`, 'POST', { action: 'restore' })).status, 409, 'only discarded drafts can be restored');
+    assert.equal((await send(`/api/ai/suggestions/${draft.id}`, 'POST', { action: 'reject' })).status, 200);
+    assert.equal((await send(`/api/ai/suggestions/${draft.id}`, 'POST', approve)).status, 409, 'discarded drafts cannot be accepted');
+    assert.equal((await send(`/api/ai/suggestions/${draft.id}`, 'POST', { action: 'restore' })).status, 200);
     assert.equal((await send(`/api/ai/suggestions/${draft.id}`, 'POST', { ...approve, reviewed: false })).status, 400);
     res = await send(`/api/ai/suggestions/${draft.id}`, 'POST', approve); assert.equal(res.status, 200); const materialId = (await res.json()).materialId;
     assert.equal((await send(`/api/ai/suggestions/${draft.id}`, 'POST', approve)).status, 200); assert.equal(await client.studyMaterial.count(), 1, 'acceptance is idempotent');

@@ -21,7 +21,9 @@ const action = z.discriminatedUnion('type', [
   z.object({ type: z.literal('read') }),
   z.object({ type: z.literal('practice'), choice: z.enum(['a', 'b', 'c']) }),
   z.object({ type: z.literal('review'), cardId: z.string().min(1).max(100), outcome: z.enum(['again', 'confident']) }),
+  z.object({ type: z.literal('review-undo'), cardId: z.string().min(1).max(100), previousDueAt: z.number().int().min(0).max(8_640_000_000_000_000).nullable() }),
 ]);
+const undoWindowMs = 10 * 60_000;
 
 async function snapshot(): Promise<StudySnapshot> {
   const materials = await db.studyMaterial.findMany({ orderBy: { createdAt: 'asc' }, take: 200, include: { passage: true } });
@@ -80,6 +82,12 @@ export async function POST(request: NextRequest) {
       } else if (value.type === 'practice') {
         await tx.practiceAttempt.create({ data: { conceptId, challengeId, choice: value.choice } });
         await tx.conceptProgress.upsert({ where: { conceptId }, create: { conceptId, practice: true }, update: { practice: true } });
+      } else if (value.type === 'review-undo') {
+        const latest = await tx.reviewEvent.findFirst({ where: { cardId: value.cardId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
+        if (!latest || Date.now() - latest.createdAt.getTime() > undoWindowMs) throw new InputError('This rating can no longer be undone.', 409);
+        await tx.reviewEvent.delete({ where: { id: latest.id } });
+        if (value.previousDueAt === null) await tx.reviewCard.deleteMany({ where: { cardId: value.cardId } });
+        else await tx.reviewCard.update({ where: { cardId: value.cardId }, data: { dueAt: new Date(value.previousDueAt) } });
       } else {
         if (!ids.includes(value.cardId as typeof ids[number])) {
           const materialId = value.cardId.startsWith('book-review:') ? value.cardId.slice('book-review:'.length) : '';

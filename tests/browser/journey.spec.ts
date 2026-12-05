@@ -40,6 +40,8 @@ test('keyboard study journey, save failure recovery, and review scheduling', asy
   await expect(page.locator('.app-shell')).toBeVisible();
 
   const notes = page.getByRole('textbox', { name: 'Your notes on indexing' });
+  // Retry is offered only after a failed save.
+  await expect(page.getByRole('button', { name: 'Retry save' })).toHaveCount(0);
   await page.route('**/api/study', route => {
     const body = route.request().postDataJSON();
     if (body?.type === 'notes') return route.fulfill({ status: 500, json: { error: 'Test save failure' } });
@@ -51,6 +53,7 @@ test('keyboard study journey, save failure recovery, and review scheduling', asy
   await page.unroute('**/api/study');
   await page.getByRole('button', { name: 'Retry save' }).click();
   await expect(page.locator('#save-status')).toHaveText('Saved on this device');
+  await expect(page.getByRole('button', { name: 'Retry save' })).toHaveCount(0);
   await page.reload();
   await expect(page.locator('.app-shell')).toBeVisible();
   await expect(notes).toHaveValue(note);
@@ -120,6 +123,8 @@ test('library visual shelf import, keyboard selection, exact saved passage, and 
   await page.reload();
   await expect(page.locator('.app-shell')).toBeVisible();
   await navigate(page, 'Library');
+  // First run explains the Library → AI Workspace → Study loop.
+  await expect(page.locator('.empty-state .how-steps li')).toHaveCount(3);
 
   await page.getByRole('button', { name: 'Add book', exact: true }).click();
   await page.getByLabel('File', { exact: true }).setInputFiles(path.join(__dirname, '../fixtures/indexes.epub'));
@@ -128,27 +133,24 @@ test('library visual shelf import, keyboard selection, exact saved passage, and 
 
   const tile = page.locator('.shelf-grid').getByRole('button', { name: new RegExp(title) });
   await expect(tile).toContainText('2 sections');
-  await expect(page.getByRole('searchbox', { name: 'Search inside this book' })).toBeVisible();
-  await page.getByRole('searchbox', { name: 'Search inside this book' }).fill('index');
-  await page.getByRole('button', { name: 'Search', exact: true }).click();
-  await page.getByRole('button', { name: /Section 1.*Inspect context/ }).click();
-
-  const source = page.getByRole('textbox', { name: 'Source text and surrounding context' });
-  await expect(source).toBeFocused();
-  await expect.poll(() => source.evaluate(element => {
-    const field = element as HTMLTextAreaElement;
-    return field.value.slice(field.selectionStart, field.selectionEnd);
-  })).toBe('index');
-  for (let index = 0; index < 5; index++) await source.press('Shift+ArrowRight');
-  await source.press(test.info().project.name === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
-  await expect(page.getByRole('button', { name: 'Use selected passage' })).toBeFocused();
-  await page.getByRole('button', { name: 'Use selected passage' }).press('Space');
-  await expect(page.getByRole('textbox', { name: 'Selected passage', exact: true })).toHaveValue('index help');
-  await expect(page.getByRole('textbox', { name: 'Selected passage', exact: true })).toBeFocused();
-  await page.getByLabel('Book title', { exact: true }).fill(title);
-  await page.getByRole('button', { name: 'Save passage to concept' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Passage saved to Understanding indexes.' })).toBeVisible();
-  await expect(source).toBeFocused();
+  await tile.click();
+  const sheet = page.getByRole('dialog', { name: title });
+  await expect(sheet.getByRole('searchbox', { name: 'Search inside this book' })).toBeVisible();
+  // Live search: results appear as you type, and a hit opens the Reader with the match selected.
+  await sheet.getByRole('searchbox', { name: 'Search inside this book' }).fill('index help');
+  await sheet.getByRole('button', { name: /Section 1/ }).click();
+  const selectionToolbar = page.getByRole('toolbar', { name: 'Selection actions' });
+  await expect(selectionToolbar).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString().toLowerCase())).toBe('index help');
+  await selectionToolbar.getByRole('button', { name: 'Save passage' }).click();
+  await expect(page.getByRole('status').filter({ hasText: `Passage saved to your ${title} passages` })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to Library' }).click();
+  await expect(page.locator('[data-view="library"]')).toBeVisible();
+  // Returning from the Reader restores the open book sheet; Escape closes it and returns focus to the tile.
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(tile).toBeFocused();
 
   await navigate(page, 'Study');
   await openStudyTab(page, 'Reading & Notes');
@@ -199,6 +201,17 @@ test('all views and Apple Books themes (Light, Sepia, Dark) pass WCAG AA and sta
   await accessibility(page);
   await openStudyTab(page, 'Review Queue');
   await accessibility(page);
+
+  // Help explains the loop and the interface's terms, passes axe, and closes with Esc back to its trigger.
+  const helpButton = page.getByRole('button', { name: 'How Commonplace works' });
+  await helpButton.click();
+  const help = page.getByRole('region', { name: 'How Commonplace works' });
+  await expect(help).toContainText('Key chapter');
+  await expect(help).toContainText('Parts read');
+  await accessibility(page);
+  await page.keyboard.press('Escape');
+  await expect(help).toHaveCount(0);
+  await expect(helpButton).toBeFocused();
   expect(external).toEqual([]);
 });
 
@@ -208,16 +221,20 @@ test('AI Workspace drafts require review and accepted material enters Study Prac
   const tile = page.locator('.shelf-tile').first();
   await expect(tile).toBeVisible();
   await tile.click();
-  await page.getByRole('button', { name: 'Analyze in AI Workspace' }).click();
+  await page.getByRole('button', { name: 'Find key ideas' }).click();
 
   const workspace = page.locator('[data-view="workspace"]');
   await expect(workspace.getByRole('button', { name: 'Start new book analysis' })).toBeDisabled();
   await workspace.getByRole('checkbox', { name: /Send this step/ }).check();
   await workspace.getByRole('button', { name: 'Start new book analysis' }).click();
-  await expect(workspace.getByText('Analysis complete', { exact: true })).toBeVisible();
-
-  const draftTile = workspace.locator('.draft-card').first();
-  await draftTile.locator('.ai-grid-card-trigger').click();
+  // A finished run with drafts waiting leads with review, not a paid re-run.
+  await expect(workspace.getByRole('heading', { name: '1 draft ready to review' })).toBeVisible();
+  // Re-analysis (paid) is one deliberate step away and its consent appears only then, naming the service, not a URL.
+  await expect(workspace.getByRole('checkbox', { name: /Send this step/ })).toHaveCount(0);
+  await workspace.getByRole('button', { name: 'Analyse again…' }).click();
+  await expect(workspace.getByRole('checkbox', { name: /Send this step/ })).not.toHaveAccessibleName(/https?:\/\//);
+  await expect(workspace.getByRole('button', { name: 'Start new book analysis' })).toBeDisabled();
+  await workspace.getByRole('button', { name: 'Review next draft' }).click();
   const reviewDrawer = page.getByRole('dialog', { name: /^Review draft:/ });
   await expect(reviewDrawer.getByText('An index helps locate matching rows.', { exact: true })).toBeVisible();
   await reviewDrawer.getByRole('button', { name: 'Edit wording' }).click();
@@ -226,7 +243,7 @@ test('AI Workspace drafts require review and accepted material enters Study Prac
   await reviewDrawer.getByRole('button', { name: 'Accept practice and review material' }).click();
   await expect(reviewDrawer.getByText('Available in Practice and the Review queue.')).toBeVisible();
 
-  await reviewDrawer.getByRole('button', { name: 'Open in Study' }).click();
+  await reviewDrawer.getByRole('button', { name: 'Practice it now' }).click();
   const practice = page.getByRole('region', { name: 'Practice from your books' });
   await expect(practice.getByRole('heading', { name: 'A reviewed book lesson' })).toBeVisible();
   await practice.getByRole('radio').first().check();
