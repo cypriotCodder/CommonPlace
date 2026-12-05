@@ -162,6 +162,8 @@ test('study data, book imports, exact passages, backup/restore and deletion pers
     assert.equal(ai.run.status, 'completed'); assert.equal(ai.run.nextChunk, ai.run.totalChunks);
     assert.equal(ai.items.length, 1); assert.equal(await client.studyMaterial.count(), 0, 'unreviewed drafts cannot enter study');
     const draft = ai.items[0];
+    const pendingSummary = (await (await fetch(`${origin}/api/books`)).json()).find(item => item.id === epubId);
+    assert.equal(pendingSummary.latestAiRun.pendingDraftsCount, 1, 'an unreviewed draft is counted as waiting');
     const guideFor = async () => (await (await fetch(`${origin}/api/books/${epubId}/guide`)).json()).items.filter(item => item.source === 'suggestion');
     assert.equal((await guideFor()).length, 0, 'an unreviewed draft does not mark the Reader');
     const edits = Object.fromEntries(['title', 'question', 'answer', 'prompt', 'choices', 'correctChoice', 'explanation'].map(key => [key, draft[key]]));
@@ -215,6 +217,7 @@ test('study data, book imports, exact passages, backup/restore and deletion pers
     assert.equal(epubSummary.readUnitsCount, 1);
     assert.equal(epubSummary.acceptedCount, 1);
     assert.ok(epubSummary.latestAiRun && epubSummary.latestAiRun.draftsCount >= 1);
+    assert.equal(epubSummary.latestAiRun.pendingDraftsCount, 0, 'accepted drafts no longer count as waiting');
     const filteredPassagesRes = await fetch(`${origin}/api/passages?bookIds=${epubId}`);
     assert.equal(filteredPassagesRes.status, 200);
     const filteredPassages = await filteredPassagesRes.json();

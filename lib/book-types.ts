@@ -5,6 +5,8 @@ export interface LibraryBookAiSummary {
   totalChunks: number;
   discoveriesCount: number;
   draftsCount: number;
+  /** Drafts from this run still waiting for the learner's review. */
+  pendingDraftsCount?: number;
 }
 
 export interface LibraryBook {

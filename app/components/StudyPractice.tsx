@@ -223,8 +223,7 @@ export function StudyPractice() {
   const bookPracticeSection = (
     <section className="practice-card" aria-labelledby="book-practice-title">
       <div>
-        <span className="pill-tag">From your books</span>
-        <h2 id="book-practice-title" style={{ marginTop: 10 }}>Practice from your books</h2>
+        <h2 id="book-practice-title" style={{ marginTop: 0 }}>Practice from your books</h2>
         <p className="field-hint">
           {scopedMaterials.length > 0
             ? `${scopedMaterials.length} ${scopedMaterials.length === 1 ? 'challenge' : 'challenges'} in this selection${answeredInScope > 0 ? ` · ${answeredInScope} practiced this session` : ''}.`

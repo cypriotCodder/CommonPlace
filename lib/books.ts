@@ -141,7 +141,7 @@ export async function bookList() {
   const bookIds = books.map(book => book.id);
   const lastUnitIds = books.map(book => book.lastUnitId).filter((id): id is string => !!id);
 
-  const [lastUnits, readUnitGroups, acceptedRows, runs] = await Promise.all([
+  const [lastUnits, readUnitGroups, acceptedRows, runs, pendingDraftGroups] = await Promise.all([
     lastUnitIds.length > 0
       ? db.textUnit.findMany({
           where: { id: { in: lastUnitIds } },
@@ -168,8 +168,14 @@ export async function bookList() {
         stage: true,
         nextChunk: true,
         totalChunks: true,
+        id: true,
         _count: { select: { discoveries: true, suggestions: true } },
       },
+    }),
+    db.aiSuggestion.groupBy({
+      by: ['runId'],
+      where: { status: 'draft', run: { bookId: { in: bookIds } } },
+      _count: { _all: true },
     }),
   ]);
 
@@ -180,6 +186,7 @@ export async function bookList() {
     const id = row.passage.bookId;
     if (id) acceptedCountByBook.set(id, (acceptedCountByBook.get(id) ?? 0) + 1);
   }
+  const pendingDraftsByRun = new Map(pendingDraftGroups.map(group => [group.runId, group._count._all]));
   const latestRunByBook = new Map<string, {
     status: string;
     stage: string;
@@ -187,6 +194,7 @@ export async function bookList() {
     totalChunks: number;
     discoveriesCount: number;
     draftsCount: number;
+    pendingDraftsCount: number;
   }>();
   for (const run of runs) {
     const existing = latestRunByBook.get(run.bookId);
@@ -199,6 +207,7 @@ export async function bookList() {
         totalChunks: run.totalChunks,
         discoveriesCount: run._count.discoveries,
         draftsCount: run._count.suggestions,
+        pendingDraftsCount: pendingDraftsByRun.get(run.id) ?? 0,
       });
     }
   }

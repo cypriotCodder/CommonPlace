@@ -40,6 +40,7 @@ export function LibraryView() {
   const sheetHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const book = view === 'library' ? (books.find(item => item.id === sheetBookId) ?? null) : null;
+  const pendingDrafts = book?.latestAiRun?.pendingDraftsCount ?? 0;
 
   useEffect(() => {
     if (activeBookId !== previousActiveBookId.current && view === 'library' && activeBookId) {
@@ -450,7 +451,9 @@ export function LibraryView() {
                     </button>
                     <button type="button" className="btn-ghost" onClick={() => openBookInWorkspace(book.id)}>
                       <SparkleIcon size={14} aria-hidden="true" />
-                      <span>Find key ideas</span>
+                      <span>{pendingDrafts > 0
+                        ? `Review ${pendingDrafts} ${pendingDrafts === 1 ? 'draft' : 'drafts'}`
+                        : 'Find key ideas'}</span>
                     </button>
                   </div>
                 </div>

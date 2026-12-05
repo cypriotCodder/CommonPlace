@@ -24,6 +24,7 @@ export function StudyView() {
     toggleStudyBook,
     toggleStarter,
     openBookReader,
+    activeBookId,
     dueCards,
     scopedDueCards,
     clothById,
@@ -34,6 +35,16 @@ export function StudyView() {
     { id: 'practice', label: 'Practice' },
     { id: 'review', label: `Review Queue (${scopedDueCards.length})` },
   ];
+
+  // The book behind "Read book": the one last opened this session, else one already in progress,
+  // else the first in scope — and named whenever the scope holds more than one book.
+  const readCandidates = booksMode === 'custom'
+    ? studyBooks.filter(book => selectedBookIds.includes(book.id))
+    : studyBooks;
+  const readTarget = readCandidates.find(book => book.id === activeBookId)
+    ?? readCandidates.find(book => book.lastUnitId)
+    ?? readCandidates[0]
+    ?? null;
 
   const [scopeOpen, setScopeOpen] = useState(false);
   const scopeWrapRef = useRef<HTMLDivElement>(null);
@@ -189,14 +200,17 @@ export function StudyView() {
               </div>
             )}
 
-            {studyBooks.length > 0 && (
+            {readTarget && (
               <button
                 type="button"
                 className="btn"
-                onClick={() => openBookReader()}
+                onClick={() => openBookReader(readTarget.id)}
               >
                 <BookOpenIcon size={16} aria-hidden="true" />
-                <span>Read book</span>
+                <span className="btn-label-truncate">
+                  {readTarget.lastUnitId ? 'Continue reading' : 'Read book'}
+                  {readCandidates.length > 1 ? `: ${readTarget.title}` : ''}
+                </span>
               </button>
             )}
           </div>

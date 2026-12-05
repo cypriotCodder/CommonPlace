@@ -97,7 +97,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {studyBooks.length > 0 && (
             <div className="desk-card">
               <div className="desk-card-head">
-                <strong>Your books</strong>
+                <strong>Study a book</strong>
                 <span>{studyBooks.length} ready</span>
               </div>
               <div className="desk-book-list">
@@ -136,7 +136,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <div className="progress-fill" style={{ width: `${(completedCount / 5) * 100}%` }} />
               </div>
               <button type="button" className="desk-quick-link" onClick={() => navigate('study', 'read')}>
-                Continue reading <ArrowRightIcon size={14} aria-hidden="true" />
+                Continue the lesson <ArrowRightIcon size={14} aria-hidden="true" />
               </button>
             </div>
           )}

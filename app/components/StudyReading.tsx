@@ -547,7 +547,7 @@ export function StudyReading() {
             </div>
 
             {hasScopedBooks ? (
-              <div className="notes-card">
+              <div className="notes-card notes-toc">
                 <h3>On this page</h3>
                 <ul className="toc-list">
                   {scopedMaterials.length > 0 && <li><a href="#accepted-ideas-title">Accepted key ideas ({scopedMaterials.length})</a></li>}
@@ -556,7 +556,7 @@ export function StudyReading() {
                 </ul>
               </div>
             ) : (
-              <div className="notes-card">
+              <div className="notes-card notes-toc">
                 <h3>On this page</h3>
                 <ul className="toc-list">
                   <li><a href="#idea">The idea</a></li>

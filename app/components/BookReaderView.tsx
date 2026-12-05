@@ -243,6 +243,7 @@ export function BookReaderView() {
   const readerUnits = activeBookId ? (unitsByBook[activeBookId] ?? []) : [];
   const activeUnitId = activeBookId ? (activeUnitByBook[activeBookId] ?? readerUnits[0]?.id ?? '') : '';
   const activeGuide = activeBookId ? (guideByBook[activeBookId] ?? null) : null;
+  const hasGuideItems = (activeGuide?.items.length ?? 0) > 0;
 
   // Persist reading position in SQLite and sync URL when active chapter changes
   useEffect(() => {
@@ -737,18 +738,18 @@ export function BookReaderView() {
             <MagnifyingGlassIcon size={15} aria-hidden="true" />
             <span className="reader-bar-label">Jump</span>
           </button>
-          {(activeGuide?.items.length ?? 0) > 0 && (
-            <button
-              type="button"
-              className={`reader-bar-btn${showHighlights ? ' active' : ''}`}
-              aria-pressed={showHighlights}
-              title="Show or hide highlights"
-              onClick={() => setShowHighlights(value => !value)}
-            >
-              <HighlighterIcon size={16} aria-hidden="true" />
-              <span className="reader-bar-label">Highlights</span>
-            </button>
-          )}
+          {/* Always rendered so the bar doesn't shift when the guide arrives; disabled until there is something to show. */}
+          <button
+            type="button"
+            className={`reader-bar-btn${showHighlights && hasGuideItems ? ' active' : ''}`}
+            aria-pressed={hasGuideItems ? showHighlights : undefined}
+            disabled={!hasGuideItems}
+            title={hasGuideItems ? 'Show or hide highlights' : 'No highlights in this book yet'}
+            onClick={() => setShowHighlights(value => !value)}
+          >
+            <HighlighterIcon size={16} aria-hidden="true" />
+            <span className="reader-bar-label">Highlights</span>
+          </button>
           <button
             ref={notesBtnRef}
             type="button"
@@ -1031,7 +1032,7 @@ export function BookReaderView() {
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  disabled={unitLoading}
+                  disabled={unitsLoading || unitLoading}
                   onClick={() => goToUnit(prevUnit.id)}
                 >
                   <ArrowLeftIcon size={15} aria-hidden="true" />
@@ -1044,7 +1045,7 @@ export function BookReaderView() {
                     type="button"
                     className={`btn${nextUnit || isActiveUnitRead ? ' btn-secondary' : ''} reader-read-toggle${isActiveUnitRead ? ' is-read' : ''}`}
                     aria-pressed={isActiveUnitRead}
-                    disabled={readToggleBusy || unitLoading}
+                    disabled={readToggleBusy || unitsLoading || unitLoading}
                     onClick={() => void toggleUnitRead(activeUnitId, !isActiveUnitRead)}
                   >
                     <CheckCircleIcon size={16} weight={isActiveUnitRead ? 'fill' : 'regular'} aria-hidden="true" />
@@ -1055,7 +1056,7 @@ export function BookReaderView() {
                   <button
                     type="button"
                     className="btn"
-                    disabled={unitLoading}
+                    disabled={unitsLoading || unitLoading}
                     onClick={() => goToUnit(nextUnit.id)}
                   >
                     <span>{nextUnit.location}</span>
