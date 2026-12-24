@@ -29,7 +29,7 @@ function plain(root) {
 function metadataText(root, name) { return plain(elements(root, name)[0] ?? {}).trim().slice(0, 500); }
 function xhtmlText(source) {
   let text = '', skip = 0, inBody = false, depth = 0, rowDepth = 0, preDepth = 0;
-  const blocks = new Set(['p', 'div', 'section', 'article', 'li', 'br', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'tr', 'blockquote', 'pre']);
+  const blocks = new Set(['p', 'div', 'section', 'article', 'li', 'dl', 'dt', 'dd', 'br', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'tr', 'blockquote', 'pre']);
   const parser = new Parser({
     onopentag(name) {
       check(++depth <= 128, 'This chapter is nested too deeply.');
