@@ -28,7 +28,7 @@ function plain(root) {
 }
 function metadataText(root, name) { return plain(elements(root, name)[0] ?? {}).trim().slice(0, 500); }
 function xhtmlText(source) {
-  let text = '', skip = 0, inBody = false, depth = 0;
+  let text = '', skip = 0, inBody = false, depth = 0, rowDepth = 0, preDepth = 0;
   const blocks = new Set(['p', 'div', 'section', 'article', 'li', 'br', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'tr', 'blockquote', 'pre']);
   const parser = new Parser({
     onopentag(name) {
@@ -36,12 +36,24 @@ function xhtmlText(source) {
       name = localName(name);
       if (name === 'body') inBody = true;
       if (['script', 'style', 'svg'].includes(name) || skip) skip++;
-      if (inBody && !skip && blocks.has(name)) text += '\n';
+      if (inBody && !skip) {
+        if (blocks.has(name)) text += '\n';
+        if (name === 'td' || name === 'th') text += ' ';
+        if (name === 'tr') rowDepth++;
+        if (name === 'pre') preDepth++;
+      }
     },
-    ontext(value) { if (inBody && !skip) text += value; },
+    ontext(value) {
+      if (inBody && !skip) text += rowDepth > 0 && preDepth === 0 ? value.replace(/[\r\n]+/g, ' ') : value;
+    },
     onclosetag(name) {
       name = localName(name);
-      if (inBody && !skip && blocks.has(name)) text += '\n';
+      if (inBody && !skip) {
+        if (blocks.has(name)) text += '\n';
+        if (name === 'td' || name === 'th') text += ' ';
+        if (name === 'tr') rowDepth = Math.max(0, rowDepth - 1);
+        if (name === 'pre') preDepth = Math.max(0, preDepth - 1);
+      }
       if (skip) skip--;
       if (name === 'body') inBody = false;
       depth--;
