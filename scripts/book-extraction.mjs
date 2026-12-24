@@ -27,6 +27,42 @@ function plain(root) {
   return text;
 }
 function metadataText(root, name) { return plain(elements(root, name)[0] ?? {}).trim().slice(0, 500); }
+const titleExcluded = new Set(['script', 'style', 'svg']);
+function chapterHeading(doc) {
+  let fallback;
+  const stack = [doc];
+  while (stack.length) {
+    const node = stack.pop();
+    if (node.name) {
+      const name = localName(node.name);
+      if (titleExcluded.has(name)) continue;
+      if (name === 'h1') return node;
+      if (name === 'h2' && !fallback) fallback = node;
+    }
+    if (node.children) {
+      for (let index = node.children.length - 1; index >= 0; index--) stack.push(node.children[index]);
+    }
+  }
+  return fallback;
+}
+function headingTitle(heading) {
+  let text = '';
+  const stack = [heading];
+  while (stack.length) {
+    const node = stack.pop();
+    if (node.name) {
+      const name = localName(node.name);
+      if (titleExcluded.has(name)) continue;
+      if (name === 'br') text += ' ';
+    } else if (node.type === 'text') {
+      text += node.data;
+    }
+    if (node.children) {
+      for (let index = node.children.length - 1; index >= 0; index--) stack.push(node.children[index]);
+    }
+  }
+  return text.replace(/[ \t\n\r\f]+/g, ' ').trim().slice(0, 150);
+}
 function xhtmlText(source) {
   let text = '', skip = 0, inBody = false, depth = 0, rowDepth = 0, preDepth = 0;
   const blocks = new Set(['p', 'div', 'section', 'article', 'li', 'dl', 'dt', 'dd', 'br', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'tr', 'blockquote', 'pre']);
@@ -147,8 +183,8 @@ export async function extractBook(bytes, format, onProgress = () => {}) {
       check(item && ['application/xhtml+xml', 'text/html'].includes(item['media-type']), 'This EPUB contains an unsupported chapter format.');
       const source = await read(relativeEntry(packagePath, item.href));
       const doc = parseDocument(source);
-      const heading = elements(doc, 'h1')[0] ?? elements(doc, 'h2')[0];
-      const title = heading ? plain(heading).trim().slice(0, 150) : '';
+      const heading = chapterHeading(doc);
+      const title = heading ? headingTitle(heading) : '';
       add(xhtmlText(source), `Section ${index + 1}${title ? ` · ${title}` : ''}`);
       onProgress(index + 1, spine.length);
     }
