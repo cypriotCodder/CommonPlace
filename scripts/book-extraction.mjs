@@ -26,7 +26,16 @@ function plain(root) {
   }
   return text;
 }
-function metadataText(root, name) { return plain(elements(root, name)[0] ?? {}).trim().slice(0, 500); }
+function prefix(text, cap) {
+  let end = Math.min(cap, text.length);
+  if (end > 0 && end < text.length) {
+    const last = text.charCodeAt(end - 1);
+    const next = text.charCodeAt(end);
+    if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end--;
+  }
+  return text.slice(0, end);
+}
+function metadataText(root, name) { return prefix(plain(elements(root, name)[0] ?? {}).trim(), 500); }
 const titleExcluded = new Set(['script', 'style', 'svg']);
 function chapterHeading(doc) {
   let fallback;
@@ -61,7 +70,7 @@ function headingTitle(heading) {
       for (let index = node.children.length - 1; index >= 0; index--) stack.push(node.children[index]);
     }
   }
-  return text.replace(/[ \t\n\r\f]+/g, ' ').trim().slice(0, 150);
+  return prefix(text.replace(/[ \t\n\r\f]+/g, ' ').trim(), 150);
 }
 function xhtmlText(source) {
   let text = '', skip = 0, inBody = false, depth = 0, rowDepth = 0, preDepth = 0;
