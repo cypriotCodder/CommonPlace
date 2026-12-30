@@ -138,14 +138,22 @@ function relativeEntry(base, href) {
 export async function extractBook(bytes, format, onProgress = () => {}) {
   check(bytes.length > 0 && bytes.length <= limits.fileBytes, 'Choose a nonempty PDF or EPUB up to 25 MB.');
   const result = { title: '', author: '', units: [] }; let chars = 0;
-  function add(text, location) {
+  function add(text, location, keepPairs = false) {
     text = text.replace(/\r\n?/g, '\n');
     if (!text.trim()) return;
     chars += text.length;
     check(chars <= limits.textChars, 'Extracted text exceeds the 8 million character limit.');
-    for (let offset = 0; offset < text.length; offset += limits.unitChars) {
+    const split = text.length > limits.unitChars;
+    for (let offset = 0, part = 1; offset < text.length; part++) {
+      let end = Math.min(offset + limits.unitChars, text.length);
+      if (keepPairs && end < text.length) {
+        const last = text.charCodeAt(end - 1);
+        const next = text.charCodeAt(end);
+        if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end--;
+      }
       check(result.units.length < limits.units, 'This book has too many pages or sections.');
-      result.units.push({ text: text.slice(offset, offset + limits.unitChars), location: text.length > limits.unitChars ? `${location} · part ${Math.floor(offset / limits.unitChars) + 1}` : location });
+      result.units.push({ text: text.slice(offset, end), location: split ? `${location} · part ${part}` : location });
+      offset = end;
     }
   }
   if (format === 'pdf') {
@@ -185,7 +193,7 @@ export async function extractBook(bytes, format, onProgress = () => {}) {
       const doc = parseDocument(source);
       const heading = chapterHeading(doc);
       const title = heading ? headingTitle(heading) : '';
-      add(xhtmlText(source), `Section ${index + 1}${title ? ` · ${title}` : ''}`);
+      add(xhtmlText(source), `Section ${index + 1}${title ? ` · ${title}` : ''}`, true);
       onProgress(index + 1, spine.length);
     }
   }
